@@ -22,6 +22,21 @@ const PLOT_H: f32 = 110.0;
 const LABEL_W: f32 = 190.0;
 pub const NARROW: f32 = 720.0;
 const INSETS_EVERY: Duration = Duration::from_secs(2);
+const REVEAL_EVERY: Duration = Duration::from_millis(250);
+const REVEAL: &str = "reveal focused field";
+
+fn reveal_if_asked(r: &egui::Response) {
+    if !r.has_focus() {
+        return;
+    }
+    let id = egui::Id::new(REVEAL);
+    let until = r.ctx.data(|d| d.get_temp::<f64>(id)).unwrap_or(0.0);
+    let now = r.ctx.input(|i| i.time);
+    if now < until || r.gained_focus() {
+        r.scroll_to_me_animation(Some(egui::Align::Center), egui::style::ScrollAnimation::none());
+        r.ctx.request_repaint();
+    }
+}
 
 fn label_w(ui: &egui::Ui) -> f32 {
     LABEL_W.min((ui.available_width() * 0.45).max(96.0))
@@ -271,12 +286,18 @@ impl App {
         self.worker.send(Command::Scan { serial: self.probe_serial, demo: self.demo });
     }
 
-    fn refresh_insets(&mut self) {
-        if self.insets_at.is_some_and(|at| at.elapsed() < INSETS_EVERY) {
+    fn refresh_insets(&mut self, ctx: &egui::Context) {
+        let every = if ctx.egui_wants_keyboard_input() { REVEAL_EVERY } else { INSETS_EVERY };
+        if self.insets_at.is_some_and(|at| at.elapsed() < every) {
             return;
         }
         self.insets_at = Some(Instant::now());
-        self.insets = self.platform.insets();
+        let insets = self.platform.insets();
+        if insets[2] > self.insets[2] + 40.0 {
+            let until = ctx.input(|i| i.time) + 0.6;
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new(REVEAL), until));
+        }
+        self.insets = insets;
         if !self.demo && self.radio != Radio::Ready && !self.scanning {
             let now = self.platform.bluetooth();
             if now == Radio::Ready && matches!(self.link, Link::Idle) {
@@ -612,7 +633,7 @@ impl App {
                     }
                     Some(AuthState::PinCode { message }) => {
                         note(ui, message.clone(), theme::READOUT);
-                        field(ui, &mut pin, "code");
+                        reveal_if_asked(&field(ui, &mut pin, "code"));
                     }
                 }
                 ui.add_space(4.0);
@@ -1069,6 +1090,7 @@ fn setting_row(
                         ui.label(legend(unit));
                     }
                 });
+                reveal_if_asked(&r);
                 if r.changed() {
                     edits.insert(setting.id.clone(), text.clone());
                 }
@@ -1289,12 +1311,13 @@ impl App {
     pub fn show(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
         self.drain();
-        self.refresh_insets();
+        self.refresh_insets(&ctx);
         ctx.request_repaint_after(Duration::from_millis(500));
         let narrow = ctx.content_rect().width() < NARROW;
         self.wide_last = !narrow;
         self.back(&ctx, narrow);
-        let [top, right, bottom, left] = self.insets.map(|v| v.round() as i8);
+        let [top, right, _, left] = self.insets.map(|v| v.round().clamp(0.0, 100.0) as i8);
+        let bottom = self.insets[2].max(0.0);
         let edge = |m: egui::Margin| egui::Margin { left: m.left + left, right: m.right + right, ..m };
 
         egui::Panel::top("head")
@@ -1304,9 +1327,9 @@ impl App {
             })))
             .show(root, |ui| self.header(ui, narrow));
 
-        if bottom > 0 {
+        if bottom > 0.0 {
             egui::Panel::bottom("gesture bar")
-                .exact_size(bottom as f32)
+                .exact_size(bottom)
                 .frame(egui::Frame::NONE.fill(theme::CHASSIS))
                 .show_separator_line(false)
                 .show(root, |_| {});
