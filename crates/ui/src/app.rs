@@ -25,11 +25,15 @@ const INSETS_EVERY: Duration = Duration::from_secs(2);
 const REVEAL_EVERY: Duration = Duration::from_millis(250);
 const REVEAL: &str = "reveal focused field";
 
+fn reveal_id() -> egui::Id {
+    egui::Id::unique(REVEAL)
+}
+
 fn reveal_if_asked(r: &egui::Response) {
     if !r.has_focus() {
         return;
     }
-    let id = egui::Id::new(REVEAL);
+    let id = reveal_id();
     let until = r.ctx.data(|d| d.get_temp::<f64>(id)).unwrap_or(0.0);
     let now = r.ctx.input(|i| i.time);
     if now < until || r.gained_focus() {
@@ -131,6 +135,7 @@ pub struct App {
     pairing: Option<AuthState>,
     pin: String,
     wide_last: bool,
+    open_on_scan: bool,
 }
 
 impl App {
@@ -176,11 +181,20 @@ impl App {
             pairing: None,
             pin: String::new(),
             wide_last: true,
+            open_on_scan: false,
         })
     }
 
     pub fn view(&self) -> View {
         self.view
+    }
+
+    pub fn opening(mut self, id: Option<String>) -> Self {
+        if let Some(id) = id {
+            self.selected = Some(id);
+            self.open_on_scan = true;
+        }
+        self
     }
 
     pub fn radio(&self) -> Radio {
@@ -215,10 +229,12 @@ impl App {
                     }
                     self.rows = rows;
                     if self.demo
-                        && self.wide_last
+                        && (self.wide_last || self.open_on_scan)
                         && matches!(self.link, Link::Idle)
                         && let Some(id) = self.selected.clone()
                     {
+                        self.open_on_scan = false;
+                        self.view = View::Battery;
                         self.worker.send(Command::Connect(id));
                     }
                 }
@@ -295,7 +311,7 @@ impl App {
         let insets = self.platform.insets();
         if insets[2] > self.insets[2] + 40.0 {
             let until = ctx.input(|i| i.time) + 0.6;
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new(REVEAL), until));
+            ctx.data_mut(|d| d.insert_temp(reveal_id(), until));
         }
         self.insets = insets;
         if !self.demo && self.radio != Radio::Ready && !self.scanning {

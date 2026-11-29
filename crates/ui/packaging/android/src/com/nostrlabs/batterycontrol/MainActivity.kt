@@ -27,7 +27,7 @@ class MainActivity : NativeActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        android.os.Process.killProcess(android.os.Process.myPid())
+        if (isFinishing) android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     fun extra(): String = intent?.getStringExtra("mode") ?: ""

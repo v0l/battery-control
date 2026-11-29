@@ -318,7 +318,7 @@ fn android_main(app: android_activity::AndroidApp) {
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
-    let _ = eframe::run_native(
+    let result = eframe::run_native(
         "battery-control",
         opts,
         Box::new(move |cc| {
@@ -330,10 +330,16 @@ fn android_main(app: android_activity::AndroidApp) {
                 battery_control::FileStore::new(dir.join("credentials.json")),
             ));
             let store = crate::prefs::Store::in_dir(&dir);
-            let demo = call_text("extra").map(|e| e.contains("demo")).unwrap_or(false);
+            let mode = call_text("extra").unwrap_or_default();
+            let demo = mode.starts_with("demo");
+            let open = mode.strip_prefix("demo:").map(|d| format!("demo:{d}"));
             crate::App::build(cc.egui_ctx.clone(), demo, platform, store)
+                .map(|app| app.opening(open))
                 .map(|app| Box::new(app) as Box<dyn eframe::App>)
                 .map_err(Into::into)
         }),
     );
+    if let Err(e) = result {
+        log::error!("the window stopped: {e}");
+    }
 }
