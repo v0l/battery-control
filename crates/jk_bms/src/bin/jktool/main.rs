@@ -370,7 +370,7 @@ fn scan_can_bus(interface: &str, broadcast_ids: &[u32], timeout_secs: u64) -> Ve
         if test_fd < 0 {
             -1
         } else {
-            let ret = libc::ioctl(test_fd, libc::SIOCGIFINDEX, &mut ifreq);
+            let ret = libc::ioctl(test_fd, libc::SIOCGIFINDEX as _, &mut ifreq);
             libc::close(test_fd);
             if ret < 0 {
                 -1
