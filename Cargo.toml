@@ -1,6 +1,12 @@
 [workspace]
 members = ["crates/*"]
+exclude = ["vendor"]
 resolver = "2"
+
+[patch.crates-io]
+eframe = { path = "vendor/eframe" }
+egui-wgpu = { path = "vendor/egui-wgpu" }
+egui-winit = { path = "vendor/egui-winit" }
 
 [profile.release]
 opt-level = 3
