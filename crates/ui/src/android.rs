@@ -138,7 +138,7 @@ impl Platform for Android {
     }
 
     fn data_dir(&self) -> PathBuf {
-        call_text("filesDir")
+        call_text("storageDir")
             .ok()
             .filter(|d| !d.is_empty())
             .map(PathBuf::from)

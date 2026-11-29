@@ -168,6 +168,18 @@ impl App {
         self.view
     }
 
+    pub fn radio(&self) -> Radio {
+        self.radio
+    }
+
+    pub fn scanning(&self) -> bool {
+        self.scanning
+    }
+
+    pub fn reading(&self) -> Option<&BatteryStatus> {
+        self.status.as_ref()
+    }
+
     fn prefs(&self) -> Prefs {
         Prefs {
             probe_serial: self.probe_serial,
@@ -325,7 +337,7 @@ impl App {
         let live = matches!(self.link, Link::Live);
         ui.horizontal(|ui| {
             if narrow && self.view == View::Battery {
-                if ui.add(Key::new("devices").outline(theme::VALUE)).clicked() {
+                if key(ui, "devices", Key::new("devices").outline(theme::VALUE)).clicked() {
                     self.view = View::Devices;
                 }
             } else {
@@ -340,7 +352,7 @@ impl App {
                 if narrow
                     && self.view == View::Devices
                     && live
-                    && ui.add(Key::new("battery").solid(theme::TRACE)).clicked()
+                    && key(ui, "battery", Key::new("battery").solid(theme::TRACE)).clicked()
                 {
                     self.view = View::Battery;
                 }
@@ -379,7 +391,7 @@ impl App {
         if self.demo {
             return;
         }
-        let (title, text, tint, key) = match self.radio {
+        let (title, text, tint, action) = match self.radio {
             Radio::Ready => return,
             Radio::Denied => (
                 "bluetooth not allowed",
@@ -417,10 +429,10 @@ impl App {
             },
             |ui| {
                 note(ui, text, theme::LEGEND);
-                if let Some((label, settings)) = key {
+                if let Some((label, settings)) = action {
                     ui.add_space(6.0);
                     let w = ui.available_width();
-                    if ui.add(Key::new(label).solid(theme::READOUT).min_width(w.min(220.0))).clicked() {
+                    if key(ui, label, Key::new(label).solid(theme::READOUT).min_width(w.min(220.0))).clicked() {
                         ask = Some(settings);
                     }
                 }
@@ -487,26 +499,27 @@ impl App {
                 let key_w = if narrow { (ui.available_width() - 8.0) / 2.0 } else { 0.0 };
                 ui.horizontal(|ui| {
                     let can_scan = !live && !connecting && !self.scanning;
-                    if ui.add(Key::new("scan").enabled(can_scan).min_width(key_w)).clicked() {
+                    if key(ui, "scan", Key::new("scan").enabled(can_scan).min_width(key_w)).clicked() {
                         scan = true;
                     }
                     if live || connecting {
-                        if ui
-                            .add(Key::new("disconnect").outline(theme::FAULT).min_width(key_w))
-                            .clicked()
+                        if key(
+                            ui,
+                            "disconnect",
+                            Key::new("disconnect").outline(theme::FAULT).min_width(key_w),
+                        )
+                        .clicked()
                         {
                             disconnect = true;
                         }
                     } else {
                         let ready = selected.is_some() && !self.scanning;
-                        if ui
-                            .add(
-                                Key::new("connect")
-                                    .solid(theme::READOUT)
-                                    .enabled(ready)
-                                    .min_width(key_w),
-                            )
-                            .clicked()
+                        if key(
+                            ui,
+                            "connect",
+                            Key::new("connect").solid(theme::READOUT).enabled(ready).min_width(key_w),
+                        )
+                        .clicked()
                         {
                             connect = selected.clone();
                         }
@@ -601,13 +614,13 @@ impl App {
                         Some(AuthState::PendingApproval { .. }) => "try again",
                         Some(AuthState::PinCode { .. }) => "send code",
                     };
-                    if ui.add(Key::new(label).solid(theme::READOUT)).clicked() {
+                    if key(ui, label, Key::new(label).solid(theme::READOUT)).clicked() {
                         pair = Some(match &state {
                             Some(AuthState::PinCode { .. }) => AuthInput::Pin(pin.clone()),
                             _ => AuthInput::None,
                         });
                     }
-                    if ui.add(Key::new("forget")).clicked() {
+                    if key(ui, "forget", Key::new("forget")).clicked() {
                         forget = true;
                     }
                 });
@@ -892,7 +905,7 @@ impl App {
                 if !switches.is_empty() {
                     ui.horizontal_wrapped(|ui| {
                         for (id, label, on, allowed) in &switches {
-                            let r = ui.add_enabled_ui(*allowed, |ui| toggle(ui, label, *on)).inner;
+                            let r = ui.add_enabled_ui(*allowed, |ui| switch(ui, label, *on)).inner;
                             if r.clicked() {
                                 sends.push((id.clone(), !on));
                             }
@@ -911,7 +924,7 @@ impl App {
                         if let Some(on) = port.on {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if port.settable {
-                                    if toggle(ui, if on { "on" } else { "off" }, on).clicked() {
+                                    if switch_named(ui, if on { "on" } else { "off" }, &label, on).clicked() {
                                         sends.push((port.id.clone(), !on));
                                     }
                                 } else {
@@ -1008,7 +1021,7 @@ fn setting_row(
         match (&setting.kind, &setting.value) {
             (SettingKind::Bool, SettingValue::Bool(on)) if writable => {
                 let on = flips.get(&setting.id).map_or(*on, |(want, _)| *want);
-                if toggle(ui, if on { "on" } else { "off" }, on).clicked() {
+                if switch_named(ui, if on { "on" } else { "off" }, &label, on).clicked() {
                     toggled.push((setting.id.clone(), !on));
                 }
             }
@@ -1137,7 +1150,32 @@ fn device_row(ui: &mut egui::Ui, row: &Row, class: &str, on: bool) -> egui::Resp
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
+    let name = format!("{}, {} {class}", row.label, row.backend);
+    let enabled = resp.enabled();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
     resp.on_hover_text(&row.id)
+}
+
+fn named(resp: &egui::Response, kind: egui::Role, label: &str) {
+    let enabled = resp.enabled();
+    resp.widget_info(|| egui::WidgetInfo::labeled(kind, enabled, label.to_uppercase()));
+}
+
+fn key(ui: &mut egui::Ui, label: &str, key: Key) -> egui::Response {
+    let r = ui.add(key);
+    named(&r, egui::Role::Button, label);
+    r
+}
+
+fn switch(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
+    switch_named(ui, label, label, on)
+}
+
+fn switch_named(ui: &mut egui::Ui, text: &str, name: &str, on: bool) -> egui::Response {
+    let r = toggle(ui, text, on);
+    let enabled = r.enabled();
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, on, name.to_uppercase()));
+    r
 }
 
 fn live_bool(status: &BatteryStatus, id: &str) -> Option<bool> {
@@ -1224,6 +1262,22 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(root);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn on_exit(&mut self) {
+        self.worker.close();
+    }
+
+    #[cfg(target_os = "android")]
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.worker.close();
+    }
+}
+
+impl App {
+    pub fn show(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
         self.drain();
         self.refresh_insets();
@@ -1288,15 +1342,5 @@ impl eframe::App for App {
                 });
         }
         self.store.save(&self.prefs());
-    }
-
-    #[cfg(not(target_os = "android"))]
-    fn on_exit(&mut self) {
-        self.worker.close();
-    }
-
-    #[cfg(target_os = "android")]
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.worker.close();
     }
 }
