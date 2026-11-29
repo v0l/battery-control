@@ -53,14 +53,22 @@ class MainActivity : NativeActivity() {
         val a = adapter() ?: return "none"
         val missing = missing()
         if (missing.isNotEmpty()) {
-            val silent = asked() && missing.none { shouldShowRequestPermissionRationale(it) }
-            return if (silent) "blocked" else "denied"
+            return if (prefs().getBoolean("blocked", false)) "blocked" else "denied"
         }
+        prefs().edit().putBoolean("blocked", false).apply()
         return try {
             if (a.isEnabled) "ready" else "off"
         } catch (e: SecurityException) {
             "denied"
         }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != ASK_BLUETOOTH || permissions.isEmpty()) return
+        val refused = permissions.filterIndexed { i, _ -> grantResults.getOrNull(i) != PackageManager.PERMISSION_GRANTED }
+        val blocked = refused.isNotEmpty() && refused.none { shouldShowRequestPermissionRationale(it) }
+        prefs().edit().putBoolean("blocked", blocked).apply()
     }
 
     fun askBluetooth() {

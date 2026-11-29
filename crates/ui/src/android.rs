@@ -31,12 +31,14 @@ fn with_env<R>(f: impl FnOnce(&JNIEnv) -> jni::errors::Result<R>) -> Result<R, S
     f(&env).map_err(|e| words(&env, e))
 }
 
+static ACTIVITY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn with_activity<R>(f: impl FnOnce(&JNIEnv, JObject) -> jni::errors::Result<R>) -> Result<R, String> {
-    let raw = ndk_context::android_context().context();
+    let raw = ACTIVITY.load(std::sync::atomic::Ordering::Acquire) as jni::sys::jobject;
     if raw.is_null() {
         return Err("no Android activity yet".into());
     }
-    with_env(|env| f(env, JObject::from(raw as jni::sys::jobject)))
+    with_env(|env| f(env, JObject::from(raw)))
 }
 
 fn text(env: &JNIEnv, v: JObject) -> jni::errors::Result<String> {
@@ -63,7 +65,17 @@ fn millis(d: Duration) -> jint {
     d.as_millis().clamp(1, i32::MAX as u128) as jint
 }
 
-pub struct Android;
+pub struct Android {
+    usb_host: bool,
+}
+
+impl Android {
+    fn new() -> Self {
+        let usb_host = with_activity(|env, a| env.call_method(a, "usbHost", "()Z", &[])?.z())
+            .unwrap_or(false);
+        Self { usb_host }
+    }
+}
 
 impl Platform for Android {
     fn bluetooth(&self) -> Radio {
@@ -79,7 +91,7 @@ impl Platform for Android {
     }
 
     fn usb_host(&self) -> bool {
-        with_activity(|env, a| env.call_method(a, "usbHost", "()Z", &[])?.z()).unwrap_or(false)
+        self.usb_host
     }
 
     fn system_serial(&self) -> bool {
@@ -138,11 +150,13 @@ impl Platform for Android {
     }
 
     fn data_dir(&self) -> PathBuf {
-        call_text("storageDir")
-            .ok()
-            .filter(|d| !d.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/data/local/tmp"))
+        match call_text("storageDir") {
+            Ok(d) if !d.is_empty() => PathBuf::from(d),
+            other => {
+                log::error!("no files dir from the activity: {other:?}");
+                PathBuf::from("/data/local/tmp")
+            }
+        }
     }
 }
 
@@ -276,12 +290,16 @@ impl UsbIo for JavaUsb {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn JNI_OnLoad(vm: JavaVM, _reserved: *mut c_void) -> jint {
+    android_logger::init_once(
+        android_logger::Config::default()
+            .with_max_level(log::LevelFilter::Info)
+            .with_tag("batterycontrol"),
+    );
     match vm.get_env() {
-        Ok(env) => {
-            if let Err(e) = btleplug::platform::init(&env) {
-                log::error!("Bluetooth LE did not start: {e}");
-            }
-        }
+        Ok(env) => match btleplug::platform::init(&env) {
+            Ok(()) => log::info!("Bluetooth LE ready"),
+            Err(e) => log::error!("Bluetooth LE did not start: {e}"),
+        },
         Err(e) => log::error!("no JNI environment on load: {e}"),
     }
     JNI_VERSION_1_6
@@ -294,6 +312,7 @@ fn android_main(app: android_activity::AndroidApp) {
             .with_max_level(log::LevelFilter::Info)
             .with_tag("batterycontrol"),
     );
+    ACTIVITY.store(app.activity_as_ptr() as usize, std::sync::atomic::Ordering::Release);
     let opts = eframe::NativeOptions {
         android_app: Some(app),
         renderer: eframe::Renderer::Glow,
@@ -304,7 +323,7 @@ fn android_main(app: android_activity::AndroidApp) {
         opts,
         Box::new(move |cc| {
             egui_bench::install(&cc.egui_ctx);
-            let platform = std::sync::Arc::new(Android);
+            let platform = std::sync::Arc::new(Android::new());
             let dir = platform.data_dir();
             log::info!("settings and pairings in {}", dir.display());
             let _ = battery_control::credentials::set_store(Box::new(

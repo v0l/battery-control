@@ -267,6 +267,7 @@ impl App {
     }
 
     fn rescan(&mut self) {
+        self.scanning = true;
         self.worker.send(Command::Scan { serial: self.probe_serial, demo: self.demo });
     }
 
@@ -276,6 +277,14 @@ impl App {
         }
         self.insets_at = Some(Instant::now());
         self.insets = self.platform.insets();
+        if !self.demo && self.radio != Radio::Ready && !self.scanning {
+            let now = self.platform.bluetooth();
+            if now == Radio::Ready && matches!(self.link, Link::Idle) {
+                self.rescan();
+            } else {
+                self.radio = now;
+            }
+        }
     }
 
     fn back(&mut self, ctx: &egui::Context, narrow: bool) {
