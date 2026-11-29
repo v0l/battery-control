@@ -20,27 +20,22 @@ case "$TARGET" in
 esac
 
 find_profile() {
-    local dir f id wildcard=""
-    for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+    local dir f id
+    for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/kgdist"; do
         for f in "$dir"/*.mobileprovision; do
             [ -f "$f" ] || continue
             id=$(security cms -D -i "$f" 2>/dev/null | plutil -extract Entitlements.application-identifier raw -o - - 2>/dev/null || true)
             case "$id" in
                 *."$BUNDLE_ID") echo "$f"; return ;;
-                *.\*) wildcard=$f ;;
             esac
         done
     done
-    if [ -n "$wildcard" ]; then
-        echo "no profile for $BUNDLE_ID, using the wildcard development profile: the ipa runs on registered devices only and cannot go to the App Store" >&2
-        echo "$wildcard"
-    fi
 }
 
 if [ "$platform" = iphoneos ]; then
     PROVISION=${PROVISION:-$(find_profile)}
     if [ -z "$PROVISION" ]; then
-        echo "no provisioning profile for $BUNDLE_ID: make an App Store profile in the developer portal and set PROVISION" >&2
+        echo "no provisioning profile for $BUNDLE_ID: make an App Store profile for it in the developer portal and set PROVISION" >&2
         exit 1
     fi
 fi
@@ -112,7 +107,7 @@ if [ -n "${P12:-}" ]; then
     security unlock-keychain -p "$KC_PW" "$KEYCHAIN"
     security import "$P12" -k "$KEYCHAIN" -P "${P12_PASS:?set P12_PASS for $P12}" -T /usr/bin/codesign >/dev/null
     security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PW" "$KEYCHAIN" >/dev/null
-    security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+    security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"' | grep -v "$KEYCHAIN")
 fi
 
 codesign --force --timestamp --sign "$SIGN_IDENTITY" ${KEYCHAIN:+--keychain "$KEYCHAIN"} \

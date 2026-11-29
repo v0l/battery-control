@@ -68,6 +68,10 @@ On Linux it needs `libdbus-1-dev` and `libudev-dev`. A `v*` tag builds archives,
 
 The same window runs on Android phones and tablets, with Bluetooth LE and USB serial adapters (CDC ACM, FTDI, CH340, CP210x). Build, emulator steps and the signing secrets are in [`crates/ui/packaging/android/README.md`](crates/ui/packaging/android/README.md); the Play listing is in [`crates/ui/packaging/android/play/`](crates/ui/packaging/android/play/).
 
+### iPhone and iPad
+
+The same window runs on iOS over Bluetooth LE (CoreBluetooth); the serial backends are left out there. The `.ipa` is built and signed on the Mac with [`crates/ui/packaging/ios/build.sh`](crates/ui/packaging/ios/README.md), and the App Store listing is in [`crates/ui/packaging/ios/store/`](crates/ui/packaging/ios/store/).
+
 ## Example
 
 ```rust
