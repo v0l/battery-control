@@ -1,9 +1,11 @@
-use crate::demo::DemoBattery;
+use crate::demo::{DemoBattery, DemoStation};
+use crate::platform::{Platform, Radio};
 use battery_control::{
     AuthInput, AuthState, Battery, BatteryStatus, Capabilities, Command as Control, DeviceClass,
     DeviceInfo, Discovered, DiscoverOptions, discover,
 };
 use futures_util::{FutureExt, StreamExt};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -18,9 +20,10 @@ const FAILURES_BEFORE_DROP: u32 = 3;
 const CLOSE_LIMIT: Duration = Duration::from_secs(4);
 
 pub const DEMO_ID: &str = "demo:pack";
+pub const DEMO_STATION_ID: &str = "demo:station";
 
 pub enum Command {
-    Scan { serial: bool },
+    Scan { serial: bool, demo: bool },
     Connect(String),
     Disconnect,
     Control(Control),
@@ -39,7 +42,7 @@ pub struct Row {
 
 pub enum Update {
     Scanning,
-    Found(Vec<Row>),
+    Found { rows: Vec<Row>, radio: Radio },
     Connecting(String),
     Connected { info: DeviceInfo, caps: Capabilities },
     Status(BatteryStatus),
@@ -51,11 +54,19 @@ pub enum Update {
 enum Source {
     Real(Box<Discovered>),
     Demo,
+    DemoStation,
 }
 
 struct Entry {
     row: Row,
     source: Source,
+}
+
+struct Ctx {
+    out: Out,
+    demo: bool,
+    platform: Arc<dyn Platform>,
+    bridges: Vec<(String, crate::usb_link::Link)>,
 }
 
 pub struct Worker {
@@ -65,9 +76,11 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn spawn(ctx: egui::Context, demo: bool) -> Result<Self, String> {
+    pub fn spawn(ctx: egui::Context, demo: bool, platform: Arc<dyn Platform>) -> Result<Self, String> {
+        let attach = platform.clone();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
+            .on_thread_start(move || attach.thread_start())
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?;
@@ -75,7 +88,11 @@ impl Worker {
         let (out, rx) = channel();
         let handle = std::thread::Builder::new()
             .name("battery".into())
-            .spawn(move || runtime.block_on(run(commands, Out { tx: out, ctx }, demo)))
+            .spawn(move || {
+                platform.thread_start();
+                let ctx = Ctx { out: Out { tx: out, ctx }, demo, platform, bridges: Vec::new() };
+                runtime.block_on(run(commands, ctx))
+            })
             .map_err(|e| e.to_string())?;
         Ok(Self { tx, rx, handle: Some(handle) })
     }
@@ -103,6 +120,7 @@ impl Drop for Worker {
     }
 }
 
+#[derive(Clone)]
 struct Out {
     tx: Sender<Update>,
     ctx: egui::Context,
@@ -160,7 +178,9 @@ async fn poll_once(battery: &mut dyn Battery, failures: &mut u32, out: &Out) -> 
     }
 }
 
-async fn run(mut commands: UnboundedReceiver<Command>, out: Out, demo: bool) {
+async fn run(mut commands: UnboundedReceiver<Command>, mut cx: Ctx) {
+    let out = cx.out.clone();
+    let out = &out;
     let mut found: Vec<Entry> = Vec::new();
     let mut link: Option<Box<dyn Battery>> = None;
     let mut live = BatteryStatus::default();
@@ -171,7 +191,7 @@ async fn run(mut commands: UnboundedReceiver<Command>, out: Out, demo: bool) {
             None => Event::Command(commands.recv().await),
             Some(_) if needs_pairing => Event::Command(commands.recv().await),
             Some(battery) if battery.has_stream() => {
-                follow(battery.as_mut(), &mut commands, &mut live, &mut failures, &out).await
+                follow(battery.as_mut(), &mut commands, &mut live, &mut failures, out).await
             }
             Some(_) => tokio::select! {
                 c = commands.recv() => Event::Command(c),
@@ -196,22 +216,23 @@ async fn run(mut commands: UnboundedReceiver<Command>, out: Out, demo: bool) {
             Event::Command(None | Some(Command::Quit)) => break,
             Event::Command(Some(command)) => match command {
                 Command::Quit => break,
-                Command::Scan { serial } => {
+                Command::Scan { serial, demo } => {
                     if link.is_none() {
-                        found = scan(&out, serial, demo).await;
+                        cx.demo = demo;
+                        found = scan(&mut cx, serial).await;
                     }
                 }
                 Command::Connect(id) => {
                     drop_link(&mut link).await;
                     live = BatteryStatus::default();
-                    link = connect(&out, &found, &id).await;
+                    link = connect(out, &found, &id).await;
                     failures = 0;
                     needs_pairing = false;
                     if let Some(battery) = link.as_mut()
                         && battery.capabilities().contains(Capabilities::REQUIRES_AUTH)
                     {
                         needs_pairing =
-                            !pair(battery.as_mut(), AuthInput::None, &out).await;
+                            !pair(battery.as_mut(), AuthInput::None, out).await;
                     }
                     poll = !needs_pairing && link.as_ref().is_some_and(|b| !b.has_stream());
                 }
@@ -231,7 +252,7 @@ async fn run(mut commands: UnboundedReceiver<Command>, out: Out, demo: bool) {
                 }
                 Command::Pair(input) => {
                     if let Some(battery) = link.as_mut() {
-                        needs_pairing = !pair(battery.as_mut(), input, &out).await;
+                        needs_pairing = !pair(battery.as_mut(), input, out).await;
                     }
                 }
                 Command::ForgetPairing => {
@@ -255,7 +276,7 @@ async fn run(mut commands: UnboundedReceiver<Command>, out: Out, demo: bool) {
             && problem.is_none()
             && let Some(battery) = link.as_mut()
         {
-            problem = poll_once(battery.as_mut(), &mut failures, &out).await;
+            problem = poll_once(battery.as_mut(), &mut failures, out).await;
         }
         if let Some(why) = problem {
             failures += 1;
@@ -296,10 +317,11 @@ async fn drop_link(link: &mut Option<Box<dyn Battery>>) {
     }
 }
 
-async fn scan(out: &Out, serial: bool, demo: bool) -> Vec<Entry> {
-    out.send(Update::Scanning);
+async fn scan(cx: &mut Ctx, serial: bool) -> Vec<Entry> {
+    cx.out.send(Update::Scanning);
     let mut entries: Vec<Entry> = Vec::new();
-    if demo {
+    let mut radio = Radio::Ready;
+    if cx.demo {
         tokio::time::sleep(Duration::from_millis(600)).await;
         entries.push(Entry {
             row: Row {
@@ -310,15 +332,41 @@ async fn scan(out: &Out, serial: bool, demo: bool) -> Vec<Entry> {
             },
             source: Source::Demo,
         });
+        entries.push(Entry {
+            row: Row {
+                id: DEMO_STATION_ID.into(),
+                label: "Demo power station".into(),
+                backend: "demo".into(),
+                class: DeviceClass::PowerStation,
+            },
+            source: Source::DemoStation,
+        });
     } else {
-        let options = DiscoverOptions { probe_serial: serial, ..Default::default() };
+        radio = cx.platform.bluetooth();
+        let mut usb = Vec::new();
+        if serial && cx.platform.usb_host() {
+            let notify = |s: String| cx.out.send(Update::Notice(s));
+            usb = crate::usb_link::bridge_all(cx.platform.as_ref(), &mut cx.bridges, &notify);
+        }
+        let probe_serial = serial && (cx.platform.system_serial() || !usb.is_empty());
+        let options = DiscoverOptions {
+            bluetooth: radio == Radio::Ready,
+            probe_serial,
+            serial_ports: usb.iter().map(|(path, _)| path.clone()).collect(),
+            ..Default::default()
+        };
         match discover(&options).await {
             Ok(devices) => {
                 for d in devices {
+                    let over = usb.iter().find(|(path, _)| d.id == format!("serial:{path}"));
+                    let label = match over {
+                        Some((_, adapter)) => format!("{} on {adapter}", d.label),
+                        None => d.label.clone(),
+                    };
                     entries.push(Entry {
                         row: Row {
                             id: d.id.clone(),
-                            label: d.label.clone(),
+                            label,
                             backend: d.backend.to_string(),
                             class: d.class,
                         },
@@ -326,10 +374,10 @@ async fn scan(out: &Out, serial: bool, demo: bool) -> Vec<Entry> {
                     });
                 }
             }
-            Err(e) => out.send(Update::Notice(format!("scan failed: {e}"))),
+            Err(e) => cx.out.send(Update::Notice(format!("scan failed: {e}"))),
         }
     }
-    out.send(Update::Found(entries.iter().map(|e| e.row.clone()).collect()));
+    cx.out.send(Update::Found { rows: entries.iter().map(|e| e.row.clone()).collect(), radio });
     entries
 }
 
@@ -342,6 +390,7 @@ async fn connect(out: &Out, found: &[Entry], id: &str) -> Option<Box<dyn Battery
     out.send(Update::Connecting(entry.row.label.clone()));
     let opened: Result<Box<dyn Battery>, String> = match &entry.source {
         Source::Demo => Ok(Box::new(DemoBattery::new())),
+        Source::DemoStation => Ok(Box::new(DemoStation::new())),
         Source::Real(device) => {
             match tokio::time::timeout(CONNECT_LIMIT, device.connect(6)).await {
                 Ok(Ok(battery)) => Ok(battery),

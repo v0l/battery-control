@@ -9,7 +9,10 @@ use egui_bench::prelude::{
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
+use crate::platform::{Desktop, Platform, Radio};
+use crate::prefs::{Prefs, Store};
 use crate::worker::{self, Command, Row, Update, Worker};
+use std::sync::Arc;
 
 const HISTORY: usize = 1800;
 const NOTICE_FOR: Duration = Duration::from_secs(10);
@@ -17,6 +20,18 @@ const PENDING_FOR: Duration = Duration::from_secs(8);
 const SIDE_W: f32 = 290.0;
 const PLOT_H: f32 = 110.0;
 const LABEL_W: f32 = 190.0;
+pub const NARROW: f32 = 720.0;
+const INSETS_EVERY: Duration = Duration::from_secs(2);
+
+fn label_w(ui: &egui::Ui) -> f32 {
+    LABEL_W.min((ui.available_width() * 0.45).max(96.0))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum View {
+    Devices,
+    Battery,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Plot {
@@ -77,6 +92,12 @@ enum Link {
 
 pub struct App {
     worker: Worker,
+    platform: Arc<dyn Platform>,
+    store: Store,
+    radio: Radio,
+    view: View,
+    insets: [f32; 4],
+    insets_at: Option<Instant>,
     rows: Vec<Row>,
     selected: Option<String>,
     demo: bool,
@@ -94,19 +115,39 @@ pub struct App {
     submitted: HashSet<String>,
     pairing: Option<AuthState>,
     pin: String,
+    wide_last: bool,
 }
 
 impl App {
     pub fn new(ctx: egui::Context, demo: bool) -> Result<Self, String> {
-        let worker = Worker::spawn(ctx, demo)?;
-        worker.send(Command::Scan { serial: false });
+        let platform: Arc<dyn Platform> = Arc::new(Desktop);
+        let store = Store::in_dir(&platform.data_dir());
+        Self::build(ctx, demo, platform, store)
+    }
+
+    pub fn build(
+        ctx: egui::Context,
+        demo: bool,
+        platform: Arc<dyn Platform>,
+        mut store: Store,
+    ) -> Result<Self, String> {
+        let prefs = store.load();
+        let demo = demo || prefs.demo;
+        let worker = Worker::spawn(ctx, demo, platform.clone())?;
+        worker.send(Command::Scan { serial: prefs.probe_serial, demo });
         Ok(Self {
             worker,
+            platform,
+            store,
+            radio: Radio::Ready,
+            view: View::Devices,
+            insets: [0.0; 4],
+            insets_at: None,
             rows: Vec::new(),
-            selected: demo.then(|| worker::DEMO_ID.to_string()),
+            selected: if demo { Some(worker::DEMO_ID.to_string()) } else { prefs.last.clone() },
             demo,
             scanning: true,
-            probe_serial: false,
+            probe_serial: prefs.probe_serial,
             link: Link::Idle,
             info: None,
             caps: Capabilities::empty(),
@@ -119,20 +160,35 @@ impl App {
             submitted: HashSet::new(),
             pairing: None,
             pin: String::new(),
+            wide_last: true,
         })
+    }
+
+    pub fn view(&self) -> View {
+        self.view
+    }
+
+    fn prefs(&self) -> Prefs {
+        Prefs {
+            probe_serial: self.probe_serial,
+            demo: self.demo,
+            last: self.selected.clone().filter(|s| !s.starts_with("demo:")),
+        }
     }
 
     fn drain(&mut self) {
         while let Ok(update) = self.worker.rx.try_recv() {
             match update {
                 Update::Scanning => self.scanning = true,
-                Update::Found(rows) => {
+                Update::Found { rows, radio } => {
                     self.scanning = false;
+                    self.radio = radio;
                     if self.selected.as_ref().is_none_or(|s| rows.iter().all(|r| &r.id != s)) {
                         self.selected = rows.first().map(|r| r.id.clone());
                     }
                     self.rows = rows;
                     if self.demo
+                        && self.wide_last
                         && matches!(self.link, Link::Idle)
                         && let Some(id) = self.selected.clone()
                     {
@@ -171,6 +227,7 @@ impl App {
                 }
                 Update::Disconnected => {
                     self.link = Link::Idle;
+                    self.view = View::Devices;
                     self.status = None;
                     self.info = None;
                     self.caps = Capabilities::empty();
@@ -198,31 +255,185 @@ impl App {
     }
 
     fn rescan(&mut self) {
-        self.worker.send(Command::Scan { serial: self.probe_serial });
+        self.worker.send(Command::Scan { serial: self.probe_serial, demo: self.demo });
     }
 
-    fn header(&self, ui: &mut egui::Ui) {
+    fn refresh_insets(&mut self) {
+        if self.insets_at.is_some_and(|at| at.elapsed() < INSETS_EVERY) {
+            return;
+        }
+        self.insets_at = Some(Instant::now());
+        self.insets = self.platform.insets();
+    }
+
+    fn back(&mut self, ctx: &egui::Context, narrow: bool) {
+        let pressed =
+            ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::BrowserBack));
+        if !pressed {
+            return;
+        }
+        if narrow && self.view == View::Battery {
+            self.view = View::Devices;
+        } else if !matches!(self.link, Link::Idle) {
+            self.worker.send(Command::Disconnect);
+        } else {
+            self.platform.leave();
+        }
+    }
+
+    fn side(&mut self, ui: &mut egui::Ui, narrow: bool) {
+        self.radio_card(ui);
+        self.devices_card(ui, narrow);
+        self.identity_card(ui);
+        self.pairing_card(ui);
+    }
+
+    fn body(&mut self, ui: &mut egui::Ui) {
+        match (&self.link, self.status.clone()) {
+            (Link::Live, Some(status)) => {
+                self.summary_card(ui, &status);
+                self.cells_card(ui, &status);
+                self.history_card(ui);
+                self.temperature_card(ui, &status);
+                self.controls_card(ui, &status);
+                self.settings_card(ui, &status);
+            }
+            (Link::Live, None) => {
+                ui.label(legend("waiting for the first reading"));
+            }
+            (Link::Connecting(label), _) => {
+                ui.add_space(24.0);
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(14.0));
+                    ui.add(egui::Label::new(legend(format!("connecting to {label}"))).truncate());
+                });
+            }
+            (Link::Idle, _) => {
+                ui.add_space(24.0);
+                ui.label(legend("no battery connected"));
+                note(
+                    ui,
+                    "Pick a device and press connect. Bluetooth batteries are found by scanning, \
+                     USB serial ones by asking each adapter what is on the other end.",
+                    theme::LEGEND,
+                );
+            }
+        }
+    }
+
+    fn header(&mut self, ui: &mut egui::Ui, narrow: bool) {
+        let live = matches!(self.link, Link::Live);
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("BATTERY CONTROL")
-                    .font(theme::legend_font(15.0))
-                    .extra_letter_spacing(3.0)
-                    .color(theme::VALUE),
-            );
+            if narrow && self.view == View::Battery {
+                if ui.add(Key::new("devices").outline(theme::VALUE)).clicked() {
+                    self.view = View::Devices;
+                }
+            } else {
+                ui.label(
+                    RichText::new("BATTERY CONTROL")
+                        .font(theme::legend_font(15.0))
+                        .extra_letter_spacing(3.0)
+                        .color(theme::VALUE),
+                );
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some((text, _)) = &self.notice {
-                    ui.label(RichText::new(text).size(11.5).color(theme::FAULT));
-                } else if let Link::Connecting(label) = &self.link {
-                    ui.label(legend(format!("connecting to {label}")));
-                } else if self.scanning {
-                    ui.label(legend("scanning"));
-                    ui.add(egui::Spinner::new().size(12.0));
+                if narrow
+                    && self.view == View::Devices
+                    && live
+                    && ui.add(Key::new("battery").solid(theme::TRACE)).clicked()
+                {
+                    self.view = View::Battery;
+                }
+                if !narrow {
+                    self.header_state(ui);
                 }
             });
         });
+        if narrow && self.header_has_state() {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| self.header_state(ui));
+        }
     }
 
-    fn devices_card(&mut self, ui: &mut egui::Ui) {
+    fn header_has_state(&self) -> bool {
+        self.notice.is_some() || matches!(self.link, Link::Connecting(_)) || self.scanning
+    }
+
+    fn header_state(&self, ui: &mut egui::Ui) {
+        if let Some((text, _)) = &self.notice {
+            ui.add(
+                egui::Label::new(RichText::new(text).size(11.5).color(theme::FAULT))
+                    .truncate()
+                    .halign(egui::Align::Max),
+            )
+            .on_hover_text(text);
+        } else if let Link::Connecting(label) = &self.link {
+            ui.add(egui::Label::new(legend(format!("connecting to {label}"))).truncate());
+        } else if self.scanning {
+            ui.label(legend("scanning"));
+            ui.add(egui::Spinner::new().size(12.0));
+        }
+    }
+
+    fn radio_card(&mut self, ui: &mut egui::Ui) {
+        if self.demo {
+            return;
+        }
+        let (title, text, tint, key) = match self.radio {
+            Radio::Ready => return,
+            Radio::Denied => (
+                "bluetooth not allowed",
+                "Battery control needs the nearby devices permission to find your batteries and \
+                 talk to them. It only talks to devices you pick and sends nothing anywhere else.",
+                theme::WARN,
+                Some(("allow bluetooth", false)),
+            ),
+            Radio::Blocked => (
+                "bluetooth not allowed",
+                "Android will not ask again. Open the app settings, choose permissions, and allow \
+                 nearby devices. USB serial adapters and the demo work without it.",
+                theme::WARN,
+                Some(("open settings", true)),
+            ),
+            Radio::Off => (
+                "bluetooth is off",
+                "Turn Bluetooth on to find batteries nearby.",
+                theme::WARN,
+                Some(("turn on", false)),
+            ),
+            Radio::Missing => (
+                "no bluetooth",
+                "This device has no Bluetooth. USB serial adapters and the demo devices still work.",
+                theme::LEGEND,
+                None,
+            ),
+        };
+        let mut ask = None;
+        card(
+            ui,
+            Some(tint),
+            |ui| {
+                ui.label(legend(title));
+            },
+            |ui| {
+                note(ui, text, theme::LEGEND);
+                if let Some((label, settings)) = key {
+                    ui.add_space(6.0);
+                    let w = ui.available_width();
+                    if ui.add(Key::new(label).solid(theme::READOUT).min_width(w.min(220.0))).clicked() {
+                        ask = Some(settings);
+                    }
+                }
+            },
+        );
+        match ask {
+            Some(true) => self.platform.open_settings(),
+            Some(false) => self.platform.ask_bluetooth(),
+            None => {}
+        }
+    }
+
+    fn devices_card(&mut self, ui: &mut egui::Ui, narrow: bool) {
         let live = matches!(self.link, Link::Live);
         let connecting = matches!(self.link, Link::Connecting(_));
         let mut scan = false;
@@ -232,6 +443,12 @@ impl App {
         let rows = self.rows.clone();
         let selected = self.selected.clone();
         let mut probe_serial = self.probe_serial;
+        let mut demo = self.demo;
+        let usb_words = if self.platform.usb_host() {
+            "look for usb serial adapters"
+        } else {
+            "probe serial ports"
+        };
         card(
             ui,
             None,
@@ -261,23 +478,34 @@ impl App {
                 }
                 ui.add_space(4.0);
                 ui.add_enabled_ui(!live && !connecting, |ui| {
-                    ui.checkbox(&mut probe_serial, RichText::new("probe serial ports").size(11.5))
+                    ui.checkbox(&mut probe_serial, RichText::new(usb_words).size(11.5))
                         .on_hover_text("Opens each USB serial port and asks it what it is");
+                    ui.checkbox(&mut demo, RichText::new("show demo devices").size(11.5))
+                        .on_hover_text("Made up batteries to try the app without hardware");
                 });
                 ui.add_space(6.0);
+                let key_w = if narrow { (ui.available_width() - 8.0) / 2.0 } else { 0.0 };
                 ui.horizontal(|ui| {
                     let can_scan = !live && !connecting && !self.scanning;
-                    if ui.add(Key::new("scan").enabled(can_scan)).clicked() {
+                    if ui.add(Key::new("scan").enabled(can_scan).min_width(key_w)).clicked() {
                         scan = true;
                     }
                     if live || connecting {
-                        if ui.add(Key::new("disconnect").outline(theme::FAULT)).clicked() {
+                        if ui
+                            .add(Key::new("disconnect").outline(theme::FAULT).min_width(key_w))
+                            .clicked()
+                        {
                             disconnect = true;
                         }
                     } else {
                         let ready = selected.is_some() && !self.scanning;
                         if ui
-                            .add(Key::new("connect").solid(theme::READOUT).enabled(ready))
+                            .add(
+                                Key::new("connect")
+                                    .solid(theme::READOUT)
+                                    .enabled(ready)
+                                    .min_width(key_w),
+                            )
                             .clicked()
                         {
                             connect = selected.clone();
@@ -286,11 +514,17 @@ impl App {
                 });
             },
         );
+        let rescan_now = probe_serial != self.probe_serial && probe_serial || demo != self.demo;
         self.probe_serial = probe_serial;
+        if demo != self.demo {
+            self.demo = demo;
+            self.rows.clear();
+            self.selected = None;
+        }
         if let Some(id) = pick {
             self.selected = Some(id);
         }
-        if scan {
+        if scan || rescan_now {
             self.rescan();
         }
         if disconnect {
@@ -298,6 +532,7 @@ impl App {
         }
         if let Some(id) = connect {
             self.selected = Some(id.clone());
+            self.view = View::Battery;
             self.worker.send(Command::Connect(id));
         }
     }
@@ -667,7 +902,7 @@ impl App {
                 for port in &ports {
                     ui.horizontal(|ui| {
                         let label = port.label.clone().unwrap_or_else(|| nice(&port.id));
-                        let mut line = Line::new().legend(&label).column(ui, LABEL_W);
+                        let mut line = Line::new().legend(&label).column(ui, label_w(ui));
                         match port.watts {
                             Some(w) => line = line.measured(format!("{w:.0} W")),
                             None => line = line.note("-"),
@@ -759,9 +994,11 @@ fn setting_row(
     notices: &mut Vec<String>,
 ) {
     let label = setting.label.clone().unwrap_or_else(|| nice(&setting.id));
+    let label_w = label_w(ui);
     ui.horizontal(|ui| {
+        ui.set_min_height(egui_bench::prelude::KEY_H);
         ui.allocate_ui_with_layout(
-            egui::vec2(LABEL_W, 20.0),
+            egui::vec2(label_w, 20.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 Line::new().legend(&label).elided(ui);
@@ -989,56 +1226,68 @@ impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
         self.drain();
+        self.refresh_insets();
         ctx.request_repaint_after(Duration::from_millis(500));
+        let narrow = ctx.content_rect().width() < NARROW;
+        self.wide_last = !narrow;
+        self.back(&ctx, narrow);
+        let [top, right, bottom, left] = self.insets.map(|v| v.round() as i8);
+        let edge = |m: egui::Margin| egui::Margin { left: m.left + left, right: m.right + right, ..m };
 
         egui::Panel::top("head")
-            .frame(egui::Frame::NONE.fill(theme::WELL).inner_margin(8))
-            .show(root, |ui| self.header(ui));
+            .frame(egui::Frame::NONE.fill(theme::WELL).inner_margin(edge(egui::Margin {
+                top: 8 + top,
+                ..egui::Margin::same(8)
+            })))
+            .show(root, |ui| self.header(ui, narrow));
 
-        egui::Panel::left("devices")
-            .exact_size(SIDE_W)
-            .resizable(false)
-            .frame(egui::Frame::NONE.fill(theme::CHASSIS).inner_margin(8))
-            .show(root, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 8.0;
-                    self.devices_card(ui);
-                    self.identity_card(ui);
-                    self.pairing_card(ui);
-                });
-            });
+        if bottom > 0 {
+            egui::Panel::bottom("gesture bar")
+                .exact_size(bottom as f32)
+                .frame(egui::Frame::NONE.fill(theme::CHASSIS))
+                .show_separator_line(false)
+                .show(root, |_| {});
+        }
 
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(theme::CHASSIS).inner_margin(8))
-            .show(root, |ui| {
+        let body = egui::Frame::NONE.fill(theme::CHASSIS).inner_margin(edge(egui::Margin::same(8)));
+        if narrow {
+            egui::CentralPanel::default().frame(body).show(root, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-                    match (&self.link, self.status.clone()) {
-                        (Link::Live, Some(status)) => {
-                            self.summary_card(ui, &status);
-                            self.cells_card(ui, &status);
-                            self.history_card(ui);
-                            self.temperature_card(ui, &status);
-                            self.controls_card(ui, &status);
-                            self.settings_card(ui, &status);
-                        }
-                        (Link::Live, None) => {
-                            ui.label(legend("waiting for the first reading"));
-                        }
-                        _ => {
-                            ui.add_space(24.0);
-                            ui.label(legend("no battery connected"));
-                            note(
-                                ui,
-                                "Pick a device on the left and press connect. Bluetooth batteries \
-                                 are found by scanning, USB serial ones by asking each port what \
-                                 it is.",
-                                theme::LEGEND,
-                            );
-                        }
+                    match self.view {
+                        View::Devices => self.side(ui, true),
+                        View::Battery => self.body(ui),
                     }
                 });
             });
+        } else {
+            let side_w = SIDE_W.max(ctx.content_rect().width() * 0.3).min(360.0);
+            egui::Panel::left("devices")
+                .exact_size(side_w)
+                .resizable(false)
+                .frame(egui::Frame::NONE.fill(theme::CHASSIS).inner_margin(egui::Margin {
+                    right: 8,
+                    ..edge(egui::Margin::same(8))
+                }))
+                .show(root, |ui| {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 8.0;
+                        self.side(ui, false);
+                    });
+                });
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE.fill(theme::CHASSIS).inner_margin(egui::Margin {
+                    left: 8,
+                    ..edge(egui::Margin::same(8))
+                }))
+                .show(root, |ui| {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                        self.body(ui);
+                    });
+                });
+        }
+        self.store.save(&self.prefs());
     }
 
     #[cfg(not(target_os = "android"))]
