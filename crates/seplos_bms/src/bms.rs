@@ -44,7 +44,7 @@ impl SeplosBms {
     }
 
     pub fn model(&self) -> String {
-        format!("Seplos {}S", self.data.cells.len().max(0))
+        format!("Seplos {}S", self.data.cells.len())
     }
 
     /// Read a fresh snapshot (PIA status + PIB cells/temps).

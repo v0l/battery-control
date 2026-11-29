@@ -41,7 +41,7 @@ impl PaceBms {
     }
 
     pub fn model(&self) -> String {
-        format!("PACE {} cells", self.data.cells.len().max(0))
+        format!("PACE {} cells", self.data.cells.len())
     }
 
     /// Read a fresh snapshot (one Modbus read of registers 0..=36).
