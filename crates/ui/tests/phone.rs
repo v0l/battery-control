@@ -1,6 +1,6 @@
 use battery_control_ui::App;
 use battery_control_ui::app::View;
-use battery_control_ui::platform::{Platform, Radio};
+use battery_control_ui::platform::{Os, Platform, Radio};
 use battery_control_ui::prefs::Store;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -13,6 +13,26 @@ const TABLET: egui::Vec2 = egui::vec2(800.0, 1280.0);
 const DESKTOP: egui::Vec2 = egui::vec2(1280.0, 800.0);
 
 struct Phone(Radio);
+
+struct Iphone(Radio);
+
+impl Platform for Iphone {
+    fn os(&self) -> Os {
+        Os::Ios
+    }
+
+    fn bluetooth(&self) -> Radio {
+        self.0
+    }
+
+    fn system_serial(&self) -> bool {
+        false
+    }
+
+    fn insets(&self) -> [f32; 4] {
+        [62.0, 0.0, 34.0, 0.0]
+    }
+}
 
 impl Platform for Phone {
     fn bluetooth(&self) -> Radio {
@@ -155,4 +175,41 @@ fn a_phone_without_bluetooth_still_offers_usb_and_the_demo() {
     assert!(!has(&h, "ALLOW BLUETOOTH"));
     assert!(has(&h, "look for usb serial adapters"));
     assert!(has(&h, "show demo devices"));
+}
+
+#[test]
+fn an_iphone_hides_serial_and_sends_a_refusal_to_settings() {
+    let size = egui::vec2(440.0, 956.0);
+    let mut h = Harness::builder().with_size(size).build_ui_state(
+        |ui, app: &mut App| {
+            if ui.ctx().cumulative_frame_nr() == 0 {
+                egui_bench::install(ui.ctx());
+            }
+            app.show(ui);
+        },
+        App::build(egui::Context::default(), false, Arc::new(Iphone(Radio::Blocked)), Store::none())
+            .unwrap(),
+    );
+    settle(&mut h, "the end of the scan", |h| !h.state().scanning());
+    assert!(has(&h, "OPEN SETTINGS"));
+    assert!(!has(&h, "serial"));
+    assert!(!has(&h, "Android"));
+    assert!(has(&h, "show demo devices"));
+    nothing_past_the_edge(&h, size);
+}
+
+#[test]
+fn an_iphone_still_asking_for_bluetooth_shows_no_card() {
+    let mut h = Harness::builder().with_size(PHONE).build_ui_state(
+        |ui, app: &mut App| {
+            if ui.ctx().cumulative_frame_nr() == 0 {
+                egui_bench::install(ui.ctx());
+            }
+            app.show(ui);
+        },
+        App::build(egui::Context::default(), false, Arc::new(Iphone(Radio::Asking)), Store::none())
+            .unwrap(),
+    );
+    settle(&mut h, "the end of the scan", |h| !h.state().scanning());
+    assert!(!has(&h, "BLUETOOTH"));
 }
