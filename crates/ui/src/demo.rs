@@ -9,6 +9,121 @@ const CELLS: usize = 16;
 const OFFSET_MV: [f64; CELLS] =
     [1.0, 11.0, 14.0, -8.0, -4.0, -30.0, 9.0, -4.0, -3.0, -4.0, 15.0, -16.0, 0.0, 9.0, 25.0, 3.0];
 
+pub struct DemoStation {
+    info: DeviceInfo,
+    started: Instant,
+    ac: bool,
+    dc: bool,
+    usb: bool,
+    charge_limit: f64,
+}
+
+impl DemoStation {
+    pub fn new() -> Self {
+        Self {
+            info: DeviceInfo {
+                backend: "demo".into(),
+                manufacturer: Some("Bench".into()),
+                model: Some("Demo 1 kWh station".into()),
+                serial: Some("DEMO-0002".into()),
+                firmware: Some("2.1.0".into()),
+                hardware: None,
+            },
+            started: Instant::now(),
+            ac: true,
+            dc: false,
+            usb: true,
+            charge_limit: 100.0,
+        }
+    }
+}
+
+impl Default for DemoStation {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl Battery for DemoStation {
+    fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::READ_BASIC
+            | Capabilities::READ_PORTS
+            | Capabilities::READ_TEMPERATURE
+            | Capabilities::TOGGLE_CHARGE
+            | Capabilities::WRITE_SETTINGS
+    }
+
+    async fn status(&mut self) -> Result<BatteryStatus> {
+        let minute = self.started.elapsed().as_secs_f64() / 60.0;
+        let ac_w = if self.ac { 180.0 + 25.0 * (minute * 3.0).sin() } else { 0.0 };
+        let dc_w = if self.dc { 48.0 } else { 0.0 };
+        let usb_w = if self.usb { 12.5 } else { 0.0 };
+        let solar_w = 220.0 + 30.0 * (minute / 2.0).cos();
+        let out_w = ac_w + dc_w + usb_w;
+        let soc = (72.0 + (solar_w - out_w) * minute / 600.0).clamp(5.0, self.charge_limit);
+        let mut s = BatteryStatus::default();
+        s.set(Reading::Soc, Some(soc))
+            .set(Reading::Voltage, Some(51.2 + soc / 100.0))
+            .set(Reading::PowerIn, Some(solar_w))
+            .set(Reading::PowerOut, Some(out_w))
+            .set(Reading::TimeRemainingH, Some(10.24 * soc / out_w.max(1.0)))
+            .set(Reading::SocLimitMax, Some(self.charge_limit))
+            .set_labeled("temp.inverter", "Inverter", 33.0 + ac_w / 40.0, Unit::Celsius);
+        let port = |id: &str, label: &str, dir, on: Option<bool>, w: f64, settable| PortInfo {
+            id: id.into(),
+            label: Some(label.into()),
+            direction: Some(dir),
+            on,
+            watts: Some(w as f32),
+            settable,
+        };
+        s.ports.push(port("ac", "AC outlets", PortDirection::Out, Some(self.ac), ac_w, true));
+        s.ports.push(port("dc", "12 V car port", PortDirection::Out, Some(self.dc), dc_w, true));
+        s.ports.push(port("usb", "USB C", PortDirection::Out, Some(self.usb), usb_w, true));
+        s.ports.push(port("solar", "Solar input", PortDirection::In, None, solar_w, false));
+        s.add_setting(Setting {
+            id: "charge_limit".into(),
+            label: Some("Charge limit".into()),
+            value: SettingValue::Number(self.charge_limit),
+            kind: SettingKind::Number {
+                min: Some(60.0),
+                max: Some(100.0),
+                step: Some(5.0),
+                unit: Some(Unit::Percent),
+            },
+            writable: true,
+        });
+        Ok(s)
+    }
+
+    async fn execute(&mut self, cmd: Command) -> Result<()> {
+        match cmd {
+            Command::Toggle { id, on } => {
+                match id.as_str() {
+                    "ac" => self.ac = on,
+                    "dc" => self.dc = on,
+                    "usb" => self.usb = on,
+                    _ => return Err(Error::Unsupported),
+                }
+                Ok(())
+            }
+            Command::Set { id, value } if id == "charge_limit" => {
+                self.charge_limit = value
+                    .parse::<f64>()
+                    .map_err(|_| Error::InvalidArgument(format!("{value} is not a number")))?
+                    .clamp(60.0, 100.0);
+                Ok(())
+            }
+            _ => Err(Error::Unsupported),
+        }
+    }
+}
+
 pub struct DemoBattery {
     info: DeviceInfo,
     started: Instant,
@@ -41,6 +156,12 @@ impl DemoBattery {
             beeper: "alarms".into(),
             name: "Rack 1".into(),
         }
+    }
+}
+
+impl Default for DemoBattery {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

@@ -552,15 +552,15 @@ mod tests {
         data[136] = 0xF0; data[137] = 0x00;
 
         // CRC at offset 4+299=303
-        finalize_frame(&mut data[4..].to_vec().as_mut_slice());
+        finalize_frame(data[4..].to_vec().as_mut_slice());
         // Recompute: need CRC relative to frame start
         // Actually, finalize_frame works on the whole slice starting at 0
         // Let's compute CRC manually for the frame starting at offset 4
         let frame_start = 4;
         let frame_data = &data[frame_start..];
         let mut crc_val: u8 = 0;
-        for i in 0..299 {
-            crc_val = crc_val.wrapping_add(frame_data[i]);
+        for b in &frame_data[..299] {
+            crc_val = crc_val.wrapping_add(*b);
         }
         data[frame_start + 299] = crc_val;
 
@@ -587,7 +587,7 @@ mod tests {
         // CRC for info frame
         {
             let mut crc_val: u8 = 0;
-            for i in 0..299 { crc_val = crc_val.wrapping_add(data[i]); }
+            for b in &data[..299] { crc_val = crc_val.wrapping_add(*b); }
             data[299] = crc_val;
         }
 
@@ -802,8 +802,8 @@ mod tests {
         // Simulate BLE notifications arriving in 20-byte chunks
         // Feed all but the last chunk using feed() (no decode attempt)
         let chunks: Vec<&[u8]> = frame.chunks(20).collect();
-        for i in 0..chunks.len() - 1 {
-            assembler.feed(chunks[i]);
+        for chunk in &chunks[..chunks.len() - 1] {
+            assembler.feed(chunk);
             assert!(assembler.buffer_len() < 300, "should not have 300 bytes yet");
         }
 
@@ -1601,8 +1601,8 @@ mod tests {
         assert_eq!(frame[8], 0x00, "value byte 2");
         assert_eq!(frame[9], 0x00, "value byte 3");
         // bytes 10-18 should be zero
-        for i in 10..19 {
-            assert_eq!(frame[i], 0, "padding byte {} should be zero", i);
+        for (i, b) in frame.iter().enumerate().take(19).skip(10) {
+            assert_eq!(*b, 0, "padding byte {} should be zero", i);
         }
         // CRC at byte 19
         let expected_crc = crate::protocol::crc(&frame, 19);

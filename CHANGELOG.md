@@ -6,6 +6,11 @@ All notable changes to battery control are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- An Android build of the window for phones and tablets, with Bluetooth LE, USB serial and RS485 adapters (CDC ACM, FTDI, CH340, CP210x), a permission screen, and a signed APK and Play bundle from the release job.
+- A phone layout: the device list and the battery each get the whole screen, with Back to go between them.
+- Demo devices can be switched on from the device list, and there is now a demo power station too.
+
 ## [0.1.2] - 2026-11-25
 
 ### Fixed

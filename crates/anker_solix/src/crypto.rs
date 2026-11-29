@@ -12,7 +12,7 @@
 
 use crate::error::{AnkerError, Result};
 use aes::Aes128;
-use aes_gcm::aead::{AeadInPlace, KeyInit};
+use aes_gcm::aead::{AeadInOut, KeyInit};
 use aes_gcm::{Aes128Gcm, Nonce, Tag};
 use cbc::cipher::block_padding::Pkcs7;
 use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
@@ -48,7 +48,7 @@ pub fn gcm_encrypt_nonce(key: &[u8; 16], nonce: &[u8; 12], plaintext: &[u8]) -> 
     let cipher = Aes128Gcm::new(key.into());
     let mut buf = plaintext.to_vec();
     let tag = cipher
-        .encrypt_in_place_detached(Nonce::from_slice(nonce), &SECURE_AAD, &mut buf)
+        .encrypt_inout_detached(&Nonce::from(*nonce), &SECURE_AAD, buf.as_mut_slice().into())
         .expect("gcm encrypt");
     buf.extend_from_slice(&tag);
     buf
@@ -69,8 +69,7 @@ pub fn gcm_decrypt_noverify_nonce(key: &[u8; 16], nonce: &[u8; 12], data: &[u8])
     let ct = &data[..data.len().saturating_sub(16)];
     let cipher = Aes128::new(GenericArray::from_slice(key));
     let mut out = Vec::with_capacity(ct.len());
-    let mut counter: u32 = 2; // GCM encryption starts at J0+1 = nonce||0x00000002
-    for chunk in ct.chunks(16) {
+    for (counter, chunk) in (2u32..).zip(ct.chunks(16)) {
         let mut ks = [0u8; 16];
         ks[..12].copy_from_slice(nonce);
         ks[12..].copy_from_slice(&counter.to_be_bytes());
@@ -79,7 +78,6 @@ pub fn gcm_decrypt_noverify_nonce(key: &[u8; 16], nonce: &[u8; 12], data: &[u8])
         for (o, k) in chunk.iter().zip(block.iter()) {
             out.push(o ^ k);
         }
-        counter += 1;
     }
     out
 }
@@ -92,12 +90,13 @@ pub fn gcm_decrypt(key: &[u8; 16], data: &[u8]) -> Result<Vec<u8>> {
     let (ct, tag) = data.split_at(data.len() - 16);
     let cipher = Aes128Gcm::new(key.into());
     let mut buf = ct.to_vec();
+    let tag = Tag::try_from(tag).map_err(|_| AnkerError::Crypto("gcm tag is not 16 bytes".into()))?;
     cipher
-        .decrypt_in_place_detached(
-            Nonce::from_slice(&SECURE_NONCE),
+        .decrypt_inout_detached(
+            &Nonce::from(SECURE_NONCE),
             &SECURE_AAD,
-            &mut buf,
-            Tag::from_slice(tag),
+            buf.as_mut_slice().into(),
+            &tag,
         )
         .map_err(|_| AnkerError::Crypto("gcm tag verification failed".into()))?;
     Ok(buf)
@@ -217,5 +216,12 @@ mod gcm_tests {
         let pt = b"hello secure world";
         let ct = gcm_encrypt(&SECURE_KEY, pt);
         assert_eq!(gcm_decrypt(&SECURE_KEY, &ct).unwrap(), pt);
+    }
+
+    #[test]
+    fn ctr_decrypt_without_tag_matches_gcm_over_several_blocks() {
+        let pt: Vec<u8> = (0u8..53).collect();
+        let ct = gcm_encrypt(&SECURE_KEY, &pt);
+        assert_eq!(gcm_decrypt_noverify(&SECURE_KEY, &ct), pt);
     }
 }

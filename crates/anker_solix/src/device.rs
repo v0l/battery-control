@@ -208,7 +208,7 @@ impl Device {
         peripheral.subscribe(&telemetry_char).await?;
         let notifications = peripheral.notifications().await?;
 
-        let mut dev = Device {
+        let dev = Device {
             peripheral,
             cmd_char,
             notifications,

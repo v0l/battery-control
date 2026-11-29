@@ -88,8 +88,10 @@ enum Locator {
 pub struct DiscoverOptions {
     /// Seconds to scan BLE.
     pub ble_secs: u64,
+    pub bluetooth: bool,
     /// Whether to enumerate and probe serial ports.
     pub probe_serial: bool,
+    pub serial_ports: Vec<String>,
     /// Baud rates to try when probing serial ports.
     pub serial_bauds: Vec<u32>,
     /// Per-port probe timeout (seconds).
@@ -100,7 +102,9 @@ impl Default for DiscoverOptions {
     fn default() -> Self {
         Self {
             ble_secs: 6,
+            bluetooth: true,
             probe_serial: true,
+            serial_ports: Vec::new(),
             serial_bauds: vec![9600, 115200],
             probe_timeout_secs: 4,
         }
@@ -240,15 +244,16 @@ pub async fn discover(opts: &DiscoverOptions) -> Result<Vec<Discovered>> {
     {
         // SOK is scanned before JK: both advertise service ffe0, so listing SOK
         // first lets it claim its packs (by name) before the id-dedup runs.
+        let ble = opts.bluetooth;
         let (anker, sok, renogy, bluetti, jackery, ecoflow, jk, jbd, serial) = tokio::join!(
-            scan_anker(opts),
-            scan_sok_ble(opts),
-            scan_renogy_ble(opts),
-            scan_bluetti_ble(opts),
-            scan_jackery_ble(opts),
-            scan_ecoflow_ble(opts),
-            scan_jk_ble(opts),
-            scan_jbd_ble(opts),
+            when(ble, scan_anker(opts)),
+            when(ble, scan_sok_ble(opts)),
+            when(ble, scan_renogy_ble(opts)),
+            when(ble, scan_bluetti_ble(opts)),
+            when(ble, scan_jackery_ble(opts)),
+            when(ble, scan_ecoflow_ble(opts)),
+            when(ble, scan_jk_ble(opts)),
+            when(ble, scan_jbd_ble(opts)),
             scan_serial(opts)
         );
         for d in anker
@@ -287,6 +292,11 @@ pub async fn discover(opts: &DiscoverOptions) -> Result<Vec<Discovered>> {
     let _ = opts;
 
     Ok(found)
+}
+
+#[allow(dead_code)]
+async fn when(on: bool, scan: impl std::future::Future<Output = Vec<Discovered>>) -> Vec<Discovered> {
+    if on { scan.await } else { Vec::new() }
 }
 
 async fn scan_anker(opts: &DiscoverOptions) -> Vec<Discovered> {
@@ -569,28 +579,40 @@ pub fn resolve<'a>(devices: &'a [Discovered], query: &str) -> Result<&'a Discove
 async fn probe_serial(opts: &DiscoverOptions) -> Vec<Discovered> {
     use std::time::Duration;
 
-    let ports = match tokio_serial::available_ports() {
-        Ok(p) => p,
-        Err(e) => {
-            log::warn!("serial enumeration failed: {e}");
-            return Vec::new();
-        }
-    };
-
     let timeout = Duration::from_secs(opts.probe_timeout_secs);
     let mut found = Vec::new();
-
-    for info in ports {
-        let port = info.port_name.clone();
-        // Only probe likely USB/UART adapters; skip Bluetooth/modem tty aliases.
-        if !looks_like_uart(&port) {
-            continue;
-        }
+    for port in ports_to_probe(opts) {
         if let Some(d) = probe_one_port(&port, opts, timeout).await {
             found.push(d);
         }
     }
     found
+}
+
+#[cfg(any(
+    feature = "jk-serial",
+    feature = "jbd-serial",
+    feature = "daly",
+    feature = "pace",
+    feature = "seplos",
+    feature = "vedirect",
+    feature = "pylontech-rs485"
+))]
+fn ports_to_probe(opts: &DiscoverOptions) -> Vec<String> {
+    if !opts.serial_ports.is_empty() {
+        return opts.serial_ports.clone();
+    }
+    match tokio_serial::available_ports() {
+        Ok(ports) => ports
+            .into_iter()
+            .map(|p| p.port_name)
+            .filter(|p| looks_like_uart(p))
+            .collect(),
+        Err(e) => {
+            log::warn!("serial enumeration failed: {e}");
+            Vec::new()
+        }
+    }
 }
 
 /// Only real USB/UART adapters are worth probing. Broad patterns like `cu.`
@@ -849,5 +871,28 @@ mod tests {
         let d = vec![dev("ble:AAAA", "C1000"), dev("ble:AAAB", "C1000")];
         // name collision -> must use a hardware id
         assert!(resolve(&d, "c1000").is_err());
+    }
+
+    #[cfg(feature = "jk-serial")]
+    #[test]
+    fn named_serial_ports_are_probed_as_given() {
+        let opts = DiscoverOptions {
+            serial_ports: vec!["/dev/pts/7".into()],
+            ..Default::default()
+        };
+        assert_eq!(ports_to_probe(&opts), vec!["/dev/pts/7".to_string()]);
+    }
+
+    #[cfg(feature = "anker")]
+    #[tokio::test]
+    async fn bluetooth_off_scans_nothing() {
+        let opts = DiscoverOptions {
+            bluetooth: false,
+            probe_serial: false,
+            ..Default::default()
+        };
+        let started = std::time::Instant::now();
+        assert!(discover(&opts).await.unwrap().is_empty());
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 }
