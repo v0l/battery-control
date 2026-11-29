@@ -8,6 +8,10 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/v0l/battery-control"
 publish = false
 
+[lib]
+name = "battery_control_ui"
+crate-type = ["lib", "cdylib"]
+
 [[bin]]
 name = "battery-control"
 path = "src/main.rs"
@@ -31,6 +35,13 @@ battery_control = { path = "../..", features = [
     "pylontech-rs485",
     "pylontech-cli",
 ] }
+egui = "0.37"
+egui_bench = "0.9.2"
+futures-util = "0.3"
+log = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 eframe = { version = "0.37", default-features = false, features = [
     "default_fonts",
     "wgpu",
@@ -38,10 +49,25 @@ eframe = { version = "0.37", default-features = false, features = [
     "x11",
 ] }
 pollster = "0.4"
-egui = "0.37"
-egui_bench = "0.9.2"
-futures-util = "0.3"
-tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.37", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "android-native-activity",
+] }
+android-activity = { version = "0.6", features = ["native-activity"] }
+android_logger = "0.14"
+btleplug = "0.12"
+jni = "0.19"
+ndk-context = "0.1"
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+egui_kittest = "0.37"
+tokio-serial = "5"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
