@@ -62,7 +62,11 @@ cargo run --release -p battery-control-ui           # real hardware
 cargo run --release -p battery-control-ui -- --demo # a made-up 16S pack
 ```
 
-On Linux it needs `libdbus-1-dev` and `libudev-dev`. A `v*` tag builds archives, a `.dmg` and an `.msi` for every target; the tag has to match the `crates/ui` version and have a `CHANGELOG.md` entry.
+On Linux it needs `libdbus-1-dev` and `libudev-dev`. A `v*` tag builds archives, a `.dmg` and an `.msi` for every target, plus an Android APK and an AAB for Google Play; the tag has to match the `crates/ui` version and have a `CHANGELOG.md` entry.
+
+### Android
+
+The same window runs on Android phones and tablets, with Bluetooth LE and USB serial adapters (CDC ACM, FTDI, CH340, CP210x). Build, emulator steps and the signing secrets are in [`crates/ui/packaging/android/README.md`](crates/ui/packaging/android/README.md); the Play listing is in [`crates/ui/packaging/android/play/`](crates/ui/packaging/android/play/).
 
 ## Example
 

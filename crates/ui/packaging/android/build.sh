@@ -43,7 +43,8 @@ cargo ndk --platform 26 -t "$ABI" -o "$JNI" build -p battery-control-ui --lib --
 LIB=$JNI/$ABI/$LIBNAME
 [ -f "$LIB" ] || { echo "cargo ndk did not produce $LIB" >&2; exit 1; }
 if [ -n "${RELEASE:-}" ]; then
-    "$ANDROID_NDK_ROOT"/toolchains/llvm/prebuilt/*/bin/llvm-strip --strip-unneeded "$LIB"
+    STRIP=$(find "$ANDROID_NDK_ROOT"/toolchains/llvm/prebuilt -name llvm-strip | head -1)
+    "$STRIP" --strip-unneeded "$LIB"
 fi
 
 rm -rf "$OUT"; mkdir -p "$OUT/dex" "$OUT/stage/lib/$ABI"
@@ -52,7 +53,8 @@ echo "== kotlin"
 "$KOTLIN_HOME/bin/kotlinc" -nowarn -jvm-target 17 -cp "$JAR" -d "$OUT/app.jar" "$PKG"/src/com/nostrlabs/batterycontrol/*.kt
 BTLE=$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name == "btleplug") | .manifest_path' | xargs dirname)
 mkdir -p "$OUT/btleplug"
-javac -nowarn -source 17 -target 17 -cp "$JAR" -d "$OUT/btleplug" $(find "$BTLE/src/droidplug/java/src/main/java" -name '*.java') 2>&1 | grep -v '^Note:' || true
+mapfile -t JAVA_SRC < <(find "$BTLE/src/droidplug/java/src/main/java" -name '*.java')
+javac -nowarn -Xlint:none -source 17 -target 17 -cp "$JAR" -d "$OUT/btleplug" "${JAVA_SRC[@]}"
 (cd "$OUT/btleplug" && jar cf "$OUT/btleplug.jar" .)
 "$BT/d8" --release --min-api 26 --lib "$JAR" --output "$OUT/dex" \
     "$OUT/app.jar" "$OUT/btleplug.jar" "$KOTLIN_HOME/lib/kotlin-stdlib.jar"

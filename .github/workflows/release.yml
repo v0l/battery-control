@@ -4,6 +4,10 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build (a dry run, nothing is published)
+        required: false
 
 permissions:
   contents: write
@@ -99,8 +103,81 @@ jobs:
             dist/*.msi
             dist/*.sha256
 
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: SDK, build tools and NDK
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - run: cargo install cargo-ndk --locked
+      - name: Signing key
+        id: key
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_STORE_PASSWORD" ] || [ -z "$SIGNING_KEY_ALIAS" ]; then
+            echo "::warning::Android signing secrets are not set (SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_PASSWORD, SIGNING_KEY_ALIAS). Building an UNSIGNED APK and AAB; they cannot be installed or uploaded to Play until signed."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            [ -s "$RUNNER_TEMP/release.keystore" ] || { echo "::error::SIGNING_KEYSTORE_BASE64 did not decode to a keystore"; exit 1; }
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build APK and AAB
+        env:
+          RELEASE: 1
+          ABI: arm64-v8a
+          KEYSTORE: ${{ steps.key.outputs.signed == 'true' && format('{0}/release.keystore', runner.temp) || '' }}
+          KEYSTORE_PASS: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.SIGNING_KEY_PASSWORD || secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: crates/ui/packaging/android/build.sh
+      - name: Package
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [ "${{ steps.key.outputs.signed }}" = true ]; then
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs target/android/battery-control.apk
+            jarsigner -verify target/android/battery-control.aab
+            cp target/android/battery-control.apk "dist/battery-control-$TAG-android-arm64.apk"
+            cp target/android/battery-control.aab "dist/battery-control-$TAG-android.aab"
+          else
+            cp target/android/battery-control-unsigned.apk "dist/battery-control-$TAG-android-arm64-unsigned.apk"
+            cp target/android/battery-control-unsigned.aab "dist/battery-control-$TAG-android-unsigned.aab"
+          fi
+          cd dist && for f in *.apk *.aab; do sha256sum "$f" > "$f.sha256"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: battery-control-android
+          if-no-files-found: error
+          path: |
+            dist/*.apk
+            dist/*.aab
+            dist/*.sha256
+
   release:
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     steps:
