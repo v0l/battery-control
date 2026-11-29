@@ -5,10 +5,18 @@ use std::path::PathBuf;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Radio {
     Ready,
+    Asking,
     Off,
     Denied,
     Blocked,
     Missing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Os {
+    Desktop,
+    Android,
+    Ios,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +30,14 @@ pub struct UsbDevice {
 }
 
 pub trait Platform: Send + Sync {
+    fn os(&self) -> Os {
+        Os::Desktop
+    }
+
+    fn serial(&self) -> bool {
+        self.usb_host() || self.system_serial()
+    }
+
     fn bluetooth(&self) -> Radio {
         Radio::Ready
     }
@@ -101,9 +117,36 @@ pub fn parse_radio(code: &str) -> Radio {
     }
 }
 
+pub fn ios_radio(authorization: isize, state: isize) -> Radio {
+    match authorization {
+        0 => return Radio::Asking,
+        1 | 2 => return Radio::Blocked,
+        _ => {}
+    }
+    match state {
+        2 => Radio::Missing,
+        3 => Radio::Blocked,
+        4 => Radio::Off,
+        5 => Radio::Ready,
+        _ => Radio::Asking,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ios_bluetooth_states_map_to_the_radio_card() {
+        assert_eq!(ios_radio(0, 0), Radio::Asking);
+        assert_eq!(ios_radio(2, 5), Radio::Blocked);
+        assert_eq!(ios_radio(1, 5), Radio::Blocked);
+        assert_eq!(ios_radio(3, -1), Radio::Asking);
+        assert_eq!(ios_radio(3, 1), Radio::Asking);
+        assert_eq!(ios_radio(3, 2), Radio::Missing);
+        assert_eq!(ios_radio(3, 4), Radio::Off);
+        assert_eq!(ios_radio(3, 5), Radio::Ready);
+    }
 
     #[test]
     fn usb_listing_from_the_activity_is_parsed() {

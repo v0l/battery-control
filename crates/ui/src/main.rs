@@ -1,6 +1,6 @@
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn main() -> eframe::Result<()> {
     use battery_control_ui::{App, render_check};
 
@@ -41,6 +41,11 @@ fn main() -> eframe::Result<()> {
                 .map_err(Into::into)
         }),
     )
+}
+
+#[cfg(target_os = "ios")]
+fn main() -> eframe::Result<()> {
+    battery_control_ui::ios::run()
 }
 
 #[cfg(target_os = "android")]

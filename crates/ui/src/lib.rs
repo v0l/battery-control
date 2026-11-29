@@ -15,4 +15,7 @@ pub mod usb_link;
 #[cfg(target_os = "android")]
 mod android;
 
+#[cfg(target_os = "ios")]
+pub mod ios;
+
 pub use app::App;

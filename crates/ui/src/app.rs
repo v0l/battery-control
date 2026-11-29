@@ -9,7 +9,7 @@ use egui_bench::prelude::{
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
-use crate::platform::{Desktop, Platform, Radio};
+use crate::platform::{Desktop, Os, Platform, Radio};
 use crate::prefs::{Prefs, Store};
 use crate::worker::{self, Command, Row, Update, Worker};
 use std::sync::Arc;
@@ -369,12 +369,13 @@ impl App {
             (Link::Idle, _) => {
                 ui.add_space(24.0);
                 ui.label(legend("no battery connected"));
-                note(
-                    ui,
+                let how = if self.platform.serial() {
                     "Pick a device and press connect. Bluetooth batteries are found by scanning, \
-                     USB serial ones by asking each adapter what is on the other end.",
-                    theme::LEGEND,
-                );
+                     USB serial ones by asking each adapter what is on the other end."
+                } else {
+                    "Pick a device and press connect. Bluetooth batteries nearby are found by scanning."
+                };
+                note(ui, how, theme::LEGEND);
             }
         }
     }
@@ -437,31 +438,48 @@ impl App {
         if self.demo {
             return;
         }
+        let fallback = if self.platform.serial() {
+            "USB serial adapters and the demo devices still work."
+        } else {
+            "The demo devices still work."
+        };
+        let blocked = match self.platform.os() {
+            Os::Ios => "Open the app settings and allow Bluetooth to find your batteries.",
+            _ => "Android will not ask again. Open the app settings, choose permissions, and allow \
+                   nearby devices.",
+        };
+        let denied = match self.platform.os() {
+            Os::Ios => "Battery control needs Bluetooth to find your batteries and talk to them. \
+                        It only talks to devices you pick and sends nothing anywhere else.",
+            _ => "Battery control needs the nearby devices permission to find your batteries and \
+                  talk to them. It only talks to devices you pick and sends nothing anywhere else.",
+        };
+        let off_action = match self.platform.os() {
+            Os::Ios => None,
+            _ => Some(("turn on", false)),
+        };
+        let off_text = match self.platform.os() {
+            Os::Ios => "Turn Bluetooth on in Control Centre or Settings to find batteries nearby.",
+            _ => "Turn Bluetooth on to find batteries nearby.",
+        };
         let (title, text, tint, action) = match self.radio {
-            Radio::Ready => return,
-            Radio::Denied => (
-                "bluetooth not allowed",
-                "Battery control needs the nearby devices permission to find your batteries and \
-                 talk to them. It only talks to devices you pick and sends nothing anywhere else.",
-                theme::WARN,
-                Some(("allow bluetooth", false)),
-            ),
+            Radio::Ready | Radio::Asking => return,
+            Radio::Denied => ("bluetooth not allowed", denied.to_string(), theme::WARN, Some(("allow bluetooth", false))),
             Radio::Blocked => (
                 "bluetooth not allowed",
-                "Android will not ask again. Open the app settings, choose permissions, and allow \
-                 nearby devices. USB serial adapters and the demo work without it.",
+                format!("{blocked} {fallback}"),
                 theme::WARN,
                 Some(("open settings", true)),
             ),
             Radio::Off => (
                 "bluetooth is off",
-                "Turn Bluetooth on to find batteries nearby.",
+                off_text.to_string(),
                 theme::WARN,
-                Some(("turn on", false)),
+                off_action,
             ),
             Radio::Missing => (
                 "no bluetooth",
-                "This device has no Bluetooth. USB serial adapters and the demo devices still work.",
+                format!("This device has no Bluetooth. {fallback}"),
                 theme::LEGEND,
                 None,
             ),
@@ -474,7 +492,7 @@ impl App {
                 ui.label(legend(title));
             },
             |ui| {
-                note(ui, text, theme::LEGEND);
+                note(ui, &text, theme::LEGEND);
                 if let Some((label, settings)) = action {
                     ui.add_space(6.0);
                     let w = ui.available_width();
@@ -502,6 +520,7 @@ impl App {
         let selected = self.selected.clone();
         let mut probe_serial = self.probe_serial;
         let mut demo = self.demo;
+        let has_serial = self.platform.serial();
         let usb_words = if self.platform.usb_host() {
             "look for usb serial adapters"
         } else {
@@ -536,8 +555,10 @@ impl App {
                 }
                 ui.add_space(4.0);
                 ui.add_enabled_ui(!live && !connecting, |ui| {
-                    ui.checkbox(&mut probe_serial, RichText::new(usb_words).size(11.5))
-                        .on_hover_text("Opens each USB serial port and asks it what it is");
+                    if has_serial {
+                        ui.checkbox(&mut probe_serial, RichText::new(usb_words).size(11.5))
+                            .on_hover_text("Opens each USB serial port and asks it what it is");
+                    }
                     ui.checkbox(&mut demo, RichText::new("show demo devices").size(11.5))
                         .on_hover_text("Made up batteries to try the app without hardware");
                 });

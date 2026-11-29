@@ -18,6 +18,13 @@ path = "src/main.rs"
 
 [dependencies]
 async-trait = "0.1"
+egui = "0.37"
+egui_bench = "0.9.2"
+futures-util = "0.3"
+log = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
 battery_control = { path = "../..", features = [
     "anker",
     "jk",
@@ -35,11 +42,54 @@ battery_control = { path = "../..", features = [
     "pylontech-rs485",
     "pylontech-cli",
 ] }
-egui = "0.37"
-egui_bench = "0.9.2"
-futures-util = "0.3"
-log = "0.4"
-tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+battery_control = { path = "../..", default-features = false, features = [
+    "anker",
+    "jk-ble",
+    "jbd-ble",
+    "sok",
+    "renogy",
+    "bluetti",
+    "jackery",
+    "ecoflow",
+    "pylontech-can",
+] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "NSDictionary",
+    "NSEnumerator",
+    "NSNotification",
+    "NSOperation",
+    "NSSet",
+    "NSString",
+    "NSURL",
+    "NSValue",
+] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-core-foundation",
+    "UIApplication",
+    "UIGeometry",
+    "UIResponder",
+    "UIScene",
+    "UISceneDefinitions",
+    "UIView",
+    "UIWindow",
+    "UIWindowScene",
+] }
+objc2-core-bluetooth = { version = "0.3", default-features = false, features = [
+    "std",
+    "dispatch2",
+    "CBCentralManager",
+    "CBManager",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+block2 = "0.6"
+dispatch2 = "0.3"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 eframe = { version = "0.37", default-features = false, features = [
