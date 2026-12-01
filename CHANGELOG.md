@@ -6,10 +6,22 @@ All notable changes to battery control are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01
+
 ### Added
 - An Android build of the window for phones and tablets, with Bluetooth LE, USB serial and RS485 adapters (CDC ACM, FTDI, CH340, CP210x), a permission screen, and a signed APK and Play bundle from the release job.
+- An iOS build of the window, with Bluetooth LE through CoreBluetooth, a Bluetooth state card on the device list, and a release script that builds the signed ipa on the Mac.
 - A phone layout: the device list and the battery each get the whole screen, with Back to go between them.
+- USB serial chip drivers behind a pty bridge, so CDC ACM, FTDI, CH340 and CP210x adapters work without the operating system driver.
+- The Bluetooth scan can be switched off from the device list, and serial ports can be given by name instead of probed.
 - Demo devices can be switched on from the device list, and there is now a demo power station too.
+- Text fields stay above the soft keyboard while typing, and the window keeps its state across Android configuration changes.
+- The Play Store and App Store listings, privacy policy, screenshots, icons and release scripts are in the repo.
+
+### Fixed
+- The activity lookup and the Bluetooth permission states on Android read back correctly, and a settings write keeps its reply instead of blocking the update loop.
+- The focused text field no longer loses keystrokes to the keyboard handling, and the jktool example builds again.
+- Workspace clippy warnings in the Anker crypto, JK BMS, PACE and Seplos parsers.
 
 ## [0.1.2] - 2026-11-25
 
