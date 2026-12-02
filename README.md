@@ -64,6 +64,10 @@ cargo run --release -p battery-control-ui -- --demo # a made-up 16S pack
 
 On Linux it needs `libdbus-1-dev` and `libudev-dev`. A `v*` tag builds archives, a `.dmg` and an `.msi` for every target, plus an Android APK and an AAB for Google Play; the tag has to match the `crates/ui` version and have a `CHANGELOG.md` entry.
 
+### Linux
+
+Serial and RS485 adapters (FTDI, CH340, CP210x and CDC ACM) need no group or root: [`packaging/linux/60-battery-control.rules`](packaging/linux/60-battery-control.rules) tags them `uaccess`, so the logged in user gets the device. The `.deb` installs it to `/usr/lib/udev/rules.d/` and the `.tar.gz` carries it; for the archive copy it there and run `sudo udevadm control --reload && sudo udevadm trigger`. `packaging/linux/test-rules.sh` checks it with `udevadm verify` and against the ids in `crates/ui/src/usb.rs`. Bluetooth needs no rule.
+
 ### Android
 
 The same window runs on Android phones and tablets, with Bluetooth LE and USB serial adapters (CDC ACM, FTDI, CH340, CP210x). Build, emulator steps and the signing secrets are in [`crates/ui/packaging/android/README.md`](crates/ui/packaging/android/README.md); the Play listing is in [`crates/ui/packaging/android/play/`](crates/ui/packaging/android/play/).

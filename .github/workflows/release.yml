@@ -58,6 +58,10 @@ jobs:
             sha256sum "$name.zip" > "$name.zip.sha256"
           else
             cp "../target/${{ matrix.target }}/release/battery-control" "$name/"
+            if [[ "${{ matrix.target }}" == *linux* ]]; then
+              cp ../packaging/linux/60-battery-control.rules "$name/"
+              (cd .. && BIN="target/${{ matrix.target }}/release/battery-control" ARCH="$([[ "${{ matrix.target }}" == aarch64* ]] && echo arm64 || echo amd64)" packaging/linux/build-deb.sh && mv dist/*.deb dist/battery-control-${{ matrix.target }}.deb)
+            fi
             tar czf "$name.tar.gz" "$name"
             shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           fi
@@ -98,6 +102,7 @@ jobs:
           if-no-files-found: error
           path: |
             dist/*.tar.gz
+            dist/*.deb
             dist/*.zip
             dist/*.dmg
             dist/*.msi
