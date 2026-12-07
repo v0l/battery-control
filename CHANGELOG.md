@@ -6,6 +6,12 @@ All notable changes to battery control are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-07
+
+### Added
+- A Linux `.deb` package, with the udev rules installed to `/usr/lib/udev/rules.d/`.
+- Udev rules for FTDI, CH340, CP210x and CDC ACM serial and RS485 adapters, so the logged in user gets the device without a group or root. The `.deb` and the Linux archive both carry them.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added
