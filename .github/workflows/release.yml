@@ -211,3 +211,10 @@ jobs:
         with:
           body_path: notes.md
           files: dist/*
+
+      - uses: v0l/apt-publish@v1
+        with:
+          project: battery-control
+          debs: dist/*.deb
+          user: ${{ secrets.APT_API_USER }}
+          password: ${{ secrets.APT_API_PASSWORD }}
