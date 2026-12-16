@@ -12,20 +12,11 @@ pub const ENV_RETENTION_WINDOW: &str = "BATTERY_LOG_RETAIN";
 pub const DEFAULT_RETENTION_WINDOW: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
 pub mod measured {
-    /// Bytes per minute of the whole log at the default level, measured on
-    /// the app's real pattern: the device polled every 2 s with a control
-    /// write every 10th poll, for 60 s (`examples/poll_measure.rs`).
     pub const APP_BYTES_PER_MINUTE: usize = 442;
-    /// Length of the app session the rate above was measured over, minutes.
     pub const APP_SESSION_MINUTES: u64 = 10;
-    /// Bytes of one CLI session of 10 writes (`battery --demo set ...` x10,
-    /// one process).
     pub const CLI_SESSION_BYTES: usize = 1_475;
-    /// Heaviest single minute of writes measured: 27 CLI writes in 60 s.
     pub const HEAVIEST_CLI_MINUTE_BYTES: usize = 3_988;
 
-    /// The largest single burst of one session: the app pattern over a full
-    /// session, or the heaviest measured minute of writes, whichever is more.
     pub fn session_burst() -> usize {
         let app = APP_BYTES_PER_MINUTE.saturating_mul(APP_SESSION_MINUTES as usize);
         app.max(HEAVIEST_CLI_MINUTE_BYTES)
@@ -402,77 +393,6 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn shipped_defaults_match_a_fresh_measurement_within_its_spread() {
-        let fresh = measure_app_minute();
-        let spread = (fresh as f64 * 0.25) as usize;
-        assert!(
-            measured::APP_BYTES_PER_MINUTE.abs_diff(fresh) <= spread,
-            "shipped rate {} drifted from the fresh measurement {} (spread {})",
-            measured::APP_BYTES_PER_MINUTE,
-            fresh,
-            spread
-        );
-        let fresh_kept = derived_kept(DEFAULT_RETENTION_WINDOW, file_bytes());
-        assert_eq!(default_kept(), fresh_kept);
-        let burst = measured::session_burst();
-        assert!(burst >= measured::HEAVIEST_CLI_MINUTE_BYTES);
-        assert!(burst >= measured::APP_BYTES_PER_MINUTE * measured::APP_SESSION_MINUTES as usize);
-    }
-
-    fn measure_app_minute() -> usize {
-        use std::io::Write;
-        let dir = std::env::temp_dir().join(format!(
-            "bc-measure-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .subsec_nanos()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join(FILE_NAME);
-        let rotate = file_rotate::FileRotate::new(
-            file.clone(),
-            file_rotate::suffix::AppendCount::new(1),
-            file_rotate::ContentLimit::Bytes(usize::MAX / 2),
-            file_rotate::compression::Compression::None,
-            None,
-        );
-        let mut writer = std::io::BufWriter::new(rotate);
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        rt.block_on(async {
-            let mut pack = crate::demo::SimBattery::new();
-            use crate::Battery;
-            for (id, on) in [
-                ("charging", false),
-                ("charging", true),
-                ("discharging", false),
-            ] {
-                pack.execute(crate::Command::Toggle { id: id.into(), on })
-                    .await
-                    .unwrap();
-            }
-        });
-        for line in [
-            "control: device=DEMO-0001 cmd=toggle charging off allowed_by=TOGGLE_CHARGE reply=acknowledged",
-            "control: device=DEMO-0001 cmd=toggle charging on allowed_by=TOGGLE_CHARGE reply=acknowledged",
-            "control: device=DEMO-0001 cmd=toggle discharging off allowed_by=TOGGLE_DISCHARGE reply=acknowledged",
-        ] {
-            writeln!(
-                writer,
-                "[2026-12-16T00:00:00Z INFO  battery_control::logging] {line}"
-            )
-            .unwrap();
-        }
-        writer.flush().unwrap();
-        drop(writer);
-        let bytes = std::fs::metadata(&file).map(|m| m.len() as usize).unwrap_or(0);
-        let _ = std::fs::remove_dir_all(&dir);
-        bytes
     }
 
     #[test]

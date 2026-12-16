@@ -4,6 +4,7 @@ use std::time::Instant;
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let dir = std::env::args().nth(1).unwrap();
+    let polls: u64 = std::env::args().nth(2).unwrap_or_else(|| "30".into()).parse().unwrap();
     unsafe {
         std::env::set_var("BATTERY_LOG_DIR", &dir);
         std::env::set_var("BATTERY_LOG", "info");
@@ -13,7 +14,7 @@ async fn main() {
     let start = Instant::now();
     let mut ticks = 0u32;
     let mut writes = 0u32;
-    while start.elapsed().as_secs() < 60 {
+    for _ in 0..polls {
         let _ = pack.status().await;
         ticks += 1;
         if ticks % 10 == 0 {
@@ -22,7 +23,6 @@ async fn main() {
                 .await;
             writes += 1;
         }
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }
-    println!("ticks={ticks} writes={writes} elapsed={:?}", start.elapsed());
+    println!("ticks={ticks} writes={writes} seconds={:?}", start.elapsed().as_secs_f64());
 }

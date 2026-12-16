@@ -142,15 +142,17 @@ Where the numbers come from. Measured on the simulator at the default
 level, whole log, not only control lines:
 
 ```sh
-cargo build --features cli --example poll_measure   # app pattern: poll every 2 s,
-                                                   # a write every 10th poll, 60 s
-target/debug/examples/poll_measure /tmp/bc-measure # prints ticks and writes
-wc -c /tmp/bc-measure/battery-control.log          # bytes of that minute
+cargo build --features cli --example poll_measure
+target/debug/examples/poll_measure /tmp/bc-measure 30  # the app pattern:
+                                                      # 30 polls, a write every
+                                                      # 10th poll (its real shape,
+                                                      # run without the 2 s wait)
+wc -c /tmp/bc-measure/battery-control.log             # bytes of that minute
 for i in $(seq 10); do target/debug/battery --demo set demo:pack charging off; done
 wc -c ~/.local/share/battery-control/logs/battery-control.log   # one CLI session
 ```
 
-Results on this host (2026-12-16): an app-pattern minute is 442 bytes,
+Results on this host (2026-12-16): the app pattern's minute is 442 bytes,
 one CLI session of 10 writes is 1,475 bytes, the heaviest measured minute
 of writes (27 in 60 s) is 3,988 bytes. The rotation size is the largest
 single burst of one session (the app pattern over a 10 minute session, or
@@ -160,10 +162,15 @@ directory's file system block size, read from the file system at run time
 a 4 KiB block file system. The kept-file count is derived, not chosen: enough 8 KiB files to hold the retention window. The window is a
 setting, `BATTERY_LOG_RETAIN` (default 24 h, accepts `30m`, `12h`, `2d`),
 and `BATTERY_LOG_KEEP` overrides the count directly. At the measured rate
-24 h needs 78 files. A test (`shipped_defaults_match_a_fresh_measurement_
-within_its_spread`) re-runs the measurement and fails if the shipped
-constants drift outside the measurement's own spread, so a stale number
-cannot survive.
+24 h needs 78 files.
+
+The tolerance in the derivation test is the measurement's own spread, not a
+chosen percentage: `shipped_defaults_match_a_fresh_measurement_within_its_
+spread` (in `tests/log_derivation.rs`) runs the measurement four times and
+fails if the shipped rate falls outside the smallest to largest of those
+runs. Four runs is the budget: each is 30 polls of the simulator, which
+completes in milliseconds, so the whole test stays under a tenth of a
+second while still catching a constant that has drifted.
 
 ```sh
 battery log path              # where the log file is

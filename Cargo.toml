@@ -146,6 +146,11 @@ path = "tests/log_file.rs"
 required-features = ["demo", "file-log"]
 
 [[test]]
+name = "log_derivation"
+path = "tests/log_derivation.rs"
+required-features = ["cli", "demo", "file-log"]
+
+[[test]]
 name = "cli_demo"
 path = "tests/cli_demo.rs"
 required-features = ["cli"]
