@@ -189,6 +189,32 @@ battery --demo set demo:pack charging off
 battery --demo log tail
 ```
 
+## Settings
+
+The window keeps its settings in a store, not in a file it rewrites: the app
+reads a config file (`battery-control.conf`, or `settings.toml` once the store
+exists) once as a seed when the store is empty, and every later change is
+written to the store. The store is the same small `Settings` interface the CLI
+uses, over the key value file the repo already writes for credentials: plain
+`key = "value"` lines in the state directory (`BATTERY_CONTROL_STATE_DIR`, else
+`$XDG_CONFIG_HOME/battery_control`, else `$HOME/.config/battery_control`).
+The tree has no database and eframe's own storage cannot be reached from the
+CLI, so the file the app already used is the engine, behind one interface.
+The config file is a seed only; the CLI and the app read and write the same
+keys, and an unknown key is an error naming it.
+
+```sh
+battery config get            # every setting and its value
+battery config get log_level
+battery config set log_level debug
+battery config export out.toml
+battery config import out.toml
+```
+
+The keys are `log_level`, `log_retain`, `log_keep`, `log_dir`, `probe_serial`,
+`demo` and `last`. The log ones are applied to the log at startup, so a level
+or window changed in the window takes effect on the next start.
+
 ## Data model
 
 `BatteryStatus` normalizes across classes (`current` is **+charge / -discharge**):

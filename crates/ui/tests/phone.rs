@@ -52,7 +52,23 @@ impl Platform for Phone {
     }
 }
 
+fn sandbox(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "bc-phone-{}-{}-{}",
+        tag,
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
 fn harness(size: egui::Vec2, demo: bool, radio: Radio) -> Harness<'static, App> {
+    let dir = sandbox("harness");
     Harness::builder().with_size(size).build_ui_state(
         |ui, app: &mut App| {
             if ui.ctx().cumulative_frame_nr() == 0 {
@@ -60,7 +76,8 @@ fn harness(size: egui::Vec2, demo: bool, radio: Radio) -> Harness<'static, App> 
             }
             app.show(ui);
         },
-        App::build(egui::Context::default(), demo, Arc::new(Phone(radio)), Store::none()).unwrap(),
+        App::build(egui::Context::default(), demo, Arc::new(Phone(radio)), Store::in_dir(&dir))
+            .unwrap(),
     )
 }
 
@@ -177,19 +194,24 @@ fn a_phone_without_bluetooth_still_offers_usb_and_the_demo() {
     assert!(has(&h, "show demo devices"));
 }
 
-#[test]
-fn an_iphone_hides_serial_and_sends_a_refusal_to_settings() {
-    let size = egui::vec2(440.0, 956.0);
-    let mut h = Harness::builder().with_size(size).build_ui_state(
+fn an_iphone(size: egui::Vec2, radio: Radio) -> Harness<'static, App> {
+    let dir = sandbox("iphone");
+    Harness::builder().with_size(size).build_ui_state(
         |ui, app: &mut App| {
             if ui.ctx().cumulative_frame_nr() == 0 {
                 egui_bench::install(ui.ctx());
             }
             app.show(ui);
         },
-        App::build(egui::Context::default(), false, Arc::new(Iphone(Radio::Blocked)), Store::none())
+        App::build(egui::Context::default(), false, Arc::new(Iphone(radio)), Store::in_dir(&dir))
             .unwrap(),
-    );
+    )
+}
+
+#[test]
+fn an_iphone_hides_serial_and_sends_a_refusal_to_settings() {
+    let size = egui::vec2(440.0, 956.0);
+    let mut h = an_iphone(size, Radio::Blocked);
     settle(&mut h, "the end of the scan", |h| !h.state().scanning());
     assert!(has(&h, "OPEN SETTINGS"));
     assert!(!has(&h, "serial"));
@@ -200,16 +222,7 @@ fn an_iphone_hides_serial_and_sends_a_refusal_to_settings() {
 
 #[test]
 fn an_iphone_still_asking_for_bluetooth_shows_no_card() {
-    let mut h = Harness::builder().with_size(PHONE).build_ui_state(
-        |ui, app: &mut App| {
-            if ui.ctx().cumulative_frame_nr() == 0 {
-                egui_bench::install(ui.ctx());
-            }
-            app.show(ui);
-        },
-        App::build(egui::Context::default(), false, Arc::new(Iphone(Radio::Asking)), Store::none())
-            .unwrap(),
-    );
+    let mut h = an_iphone(PHONE, Radio::Asking);
     settle(&mut h, "the end of the scan", |h| !h.state().scanning());
     assert!(!has(&h, "BLUETOOTH"));
 }
