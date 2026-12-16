@@ -1,4 +1,5 @@
 use battery_control::{discover, resolve, Battery, Command, DiscoverOptions, Result};
+use battery_control::settings::Settings as _;
 use clap::{Parser, Subcommand};
 use std::time::Duration;
 
@@ -61,6 +62,32 @@ enum Cmd {
     Log {
         #[command(subcommand)]
         action: LogCmd,
+    },
+    /// Read and write the settings the app and this CLI share.
+    Config {
+        #[command(subcommand)]
+        action: ConfigCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigCmd {
+    /// Print a setting, or every setting with no argument.
+    Get {
+        key: Option<String>,
+    },
+    /// Write a setting to the store.
+    Set {
+        key: String,
+        value: String,
+    },
+    /// Write every setting to a file.
+    Export {
+        dest: String,
+    },
+    /// Read settings from a file into the store.
+    Import {
+        source: String,
     },
 }
 
@@ -207,9 +234,54 @@ async fn run(cli: Cli) -> Result<()> {
             bat.execute(cmd).await?;
             println!("ok: {query} {target} {value}");
         }
+        Cmd::Config { action } => config(action)?,
         Cmd::Log { .. } => unreachable!("handled above"),
     }
     Ok(())
+}
+
+fn config(action: &ConfigCmd) -> Result<()> {
+    let mut store = battery_control::settings::FileSettings::in_dir(&battery_control::settings::state_dir());
+    match action {
+        ConfigCmd::Get { key } => match key {
+            Some(key) => match store.get(key) {
+                Some(value) => {
+                    println!("{key}={value}");
+                    Ok(())
+                }
+                None => Err(battery_control::Error::InvalidArgument(format!(
+                    "no setting {key:?}; known settings: {}",
+                    store.known().join(", ")
+                ))),
+            },
+            None => {
+                for key in store.known() {
+                    match store.get(&key) {
+                        Some(value) => println!("{key}={value}"),
+                        None => println!("{key}="),
+                    }
+                }
+                Ok(())
+            }
+        },
+        ConfigCmd::Set { key, value } => {
+            store.set(key, value)?;
+            store.flush();
+            println!("{key}={value}");
+            Ok(())
+        }
+        ConfigCmd::Export { dest } => {
+            store.export(std::path::Path::new(dest))?;
+            println!("exported to {dest}");
+            Ok(())
+        }
+        ConfigCmd::Import { source } => {
+            store.import(std::path::Path::new(source))?;
+            store.flush();
+            println!("imported {source}");
+            Ok(())
+        }
+    }
 }
 
 fn startup_block(cli: &Cli) {
