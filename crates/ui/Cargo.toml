@@ -117,7 +117,7 @@ ndk-context = "0.1"
 libc = "0.2"
 
 [dev-dependencies]
-egui_kittest = "0.37"
+egui_kittest = { version = "0.37", features = ["wgpu"] }
 tokio = { version = "1", features = ["io-util"] }
 tokio-serial = "5"
 

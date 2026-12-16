@@ -140,6 +140,7 @@ pub struct App {
     wide_last: bool,
     open_on_scan: bool,
     browse_logs: Option<Browser>,
+    retention: String,
 }
 
 impl App {
@@ -187,6 +188,7 @@ impl App {
             wide_last: true,
             open_on_scan: false,
             browse_logs: None,
+            retention: String::new(),
         })
     }
 
@@ -656,14 +658,17 @@ impl App {
                     choose = true;
                 }
                 ui.label(legend("log retention"));
-                let mut typed = retain.clone().unwrap_or_default();
-                let typed_field = field(ui, &mut typed, "30m, 12h or 2d");
+                if self.retention.is_empty() && retain.is_some() {
+                    self.retention = retain.clone().unwrap_or_default();
+                }
+                let typed_field = field(ui, &mut self.retention, "30m, 12h or 2d");
                 reveal_if_asked(&typed_field);
                 if typed_field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    let text = typed.trim().to_string();
+                    let text = self.retention.trim().to_string();
                     match battery_control::logging::parse_duration(&text) {
                         Some(_) => retain = Some(text),
                         None => {
+                            self.retention = retain.clone().unwrap_or_default();
                             self.notice = Some((
                                 format!("{text:?} is not a duration like 30m or 2d"),
                                 Instant::now(),

@@ -101,7 +101,7 @@ impl Battery for DemoStation {
         Ok(s)
     }
 
-    async fn execute(&mut self, cmd: Command) -> Result<()> {
+    async fn execute_impl(&mut self, cmd: Command) -> Result<()> {
         match cmd {
             Command::Toggle { id, on } => {
                 match id.as_str() {
@@ -283,7 +283,7 @@ impl Battery for DemoBattery {
         Ok(s)
     }
 
-    async fn execute(&mut self, cmd: Command) -> Result<()> {
+    async fn execute_impl(&mut self, cmd: Command) -> Result<()> {
         match cmd {
             Command::Toggle { id, on } => {
                 match id.as_str() {

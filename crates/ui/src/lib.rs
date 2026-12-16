@@ -1,5 +1,5 @@
 pub mod app;
-pub mod demo;
+pub mod sim;
 pub mod worker;
 
 #[cfg(not(target_os = "android"))]

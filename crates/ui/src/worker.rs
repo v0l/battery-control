@@ -1,4 +1,4 @@
-use crate::demo::{DemoBattery, DemoStation};
+use crate::sim::{DemoBattery, DemoStation};
 use crate::platform::{Platform, Radio};
 use battery_control::{
     AuthInput, AuthState, Battery, BatteryStatus, Capabilities, Command as Control, DeviceClass,
