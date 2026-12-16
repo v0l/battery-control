@@ -4,8 +4,8 @@ use battery_control::{
 };
 use egui::{Color32, RichText};
 use egui_bench::prelude::{
-    Channel, Comb, Key, Line, card, chip, choice, field, hero, legend, lamp, note, readouts,
-    reading, segments, theme, toggle,
+    Browser, Channel, Comb, Key, Line, Picked, card, chip, choice, field, hero, legend, lamp, note,
+    readouts, reading, segments, theme, toggle,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
@@ -24,6 +24,9 @@ pub const NARROW: f32 = 720.0;
 const INSETS_EVERY: Duration = Duration::from_secs(2);
 const REVEAL_EVERY: Duration = Duration::from_millis(250);
 const REVEAL: &str = "reveal focused field";
+const LEVELS: [&str; 6] = ["off", "error", "warn", "info", "debug", "trace"];
+const DEFAULT_LEVEL: &str = "info";
+const LOGS: &str = "logs";
 
 fn reveal_id() -> egui::Id {
     egui::Id::unique(REVEAL)
@@ -136,6 +139,7 @@ pub struct App {
     pin: String,
     wide_last: bool,
     open_on_scan: bool,
+    browse_logs: Option<Browser>,
 }
 
 impl App {
@@ -149,7 +153,7 @@ impl App {
         ctx: egui::Context,
         demo: bool,
         platform: Arc<dyn Platform>,
-        mut store: Store,
+        store: Store,
     ) -> Result<Self, String> {
         let prefs = store.load();
         let demo = demo || prefs.demo;
@@ -182,6 +186,7 @@ impl App {
             pin: String::new(),
             wide_last: true,
             open_on_scan: false,
+            browse_logs: None,
         })
     }
 
@@ -214,6 +219,7 @@ impl App {
             probe_serial: self.probe_serial,
             demo: self.demo,
             last: self.selected.clone().filter(|s| !s.starts_with("demo:")),
+            ..self.store.load()
         }
     }
 
@@ -344,6 +350,7 @@ impl App {
         self.devices_card(ui, narrow);
         self.identity_card(ui);
         self.pairing_card(ui);
+        self.app_settings_card(ui);
     }
 
     fn body(&mut self, ui: &mut egui::Ui) {
@@ -614,6 +621,83 @@ impl App {
             self.selected = Some(id.clone());
             self.view = View::Battery;
             self.worker.send(Command::Connect(id));
+        }
+    }
+
+    fn app_settings_card(&mut self, ui: &mut egui::Ui) {
+        let mut prefs = self.store.load();
+        let here = crate::prefs::log_dir(&prefs)
+            .unwrap_or_else(|| self.platform.data_dir().join(LOGS));
+        let mut level = prefs.log_level.clone();
+        let mut retain = prefs.log_retain.clone();
+        let mut choose = false;
+        card(
+            ui,
+            None,
+            |ui| {
+                ui.label(legend("settings"));
+            },
+            |ui| {
+                ui.label(legend("log level"));
+                let options: Vec<(&str, &str)> = LEVELS.iter().map(|l| (*l, *l)).collect();
+                let mut picked = level.clone().unwrap_or_else(|| DEFAULT_LEVEL.to_string());
+                let before = picked.clone();
+                ui.scope(|ui| {
+                    ui.set_max_width((ui.available_width() - 16.0).max(80.0));
+                    choice(
+                        ui,
+                        ("setting", "log_level"),
+                        &mut picked,
+                        options.iter().map(|(value, label)| (value.to_string(), label.to_string())),
+                    );
+                });
+                if picked != before {
+                    level = Some(picked.clone());
+                    choose = true;
+                }
+                ui.label(legend("log retention"));
+                let mut typed = retain.clone().unwrap_or_default();
+                let typed_field = field(ui, &mut typed, "30m, 12h or 2d");
+                reveal_if_asked(&typed_field);
+                if typed_field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    let text = typed.trim().to_string();
+                    match battery_control::logging::parse_duration(&text) {
+                        Some(_) => retain = Some(text),
+                        None => {
+                            self.notice = Some((
+                                format!("{text:?} is not a duration like 30m or 2d"),
+                                Instant::now(),
+                            ));
+                        }
+                    }
+                }
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    if key(ui, "logs", Key::new("logs")).clicked() {
+                        self.browse_logs = Some(Browser::new("log folder", here.clone()).folders(true));
+                    }
+                    Line::new()
+                        .legend("folder")
+                        .value(prefs.log_dir.clone().unwrap_or_else(|| here.display().to_string()))
+                        .elided(ui);
+                });
+            },
+        );
+        if let Some(browser) = self.browse_logs.as_mut() {
+            match browser.show(ui.ctx()) {
+                Picked::Folder(dir) => {
+                    prefs.log_dir = Some(dir.display().to_string());
+                    self.browse_logs = None;
+                }
+                Picked::Cancelled => self.browse_logs = None,
+                _ => {}
+            }
+        }
+        prefs.log_level = level;
+        prefs.log_retain = retain;
+        self.store.save(&prefs);
+        if choose {
+            self.notice = Some(("the log level applies on the next start".into(), Instant::now()));
         }
     }
 
@@ -1411,5 +1495,6 @@ impl App {
                 });
         }
         self.store.save(&self.prefs());
+        self.store.flush();
     }
 }

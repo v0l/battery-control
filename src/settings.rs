@@ -37,7 +37,6 @@ pub fn state_dir() -> PathBuf {
 
 pub struct FileSettings {
     store: PathBuf,
-    seed: PathBuf,
     values: Arc<Mutex<BTreeMap<String, String>>>,
 }
 
@@ -49,7 +48,7 @@ impl FileSettings {
         }
         let values: BTreeMap<String, String> =
             values.into_iter().filter(|(k, _)| KEYS.contains(&k.as_str())).collect();
-        Self { store, seed, values: Arc::new(Mutex::new(values)) }
+        Self { store, values: Arc::new(Mutex::new(values)) }
     }
 
     pub fn in_dir(dir: &Path) -> Self {
