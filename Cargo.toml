@@ -135,6 +135,16 @@ name = "pylon_cli"
 path = "examples/pylon_cli.rs"
 required-features = ["pylontech-cli"]
 
+[[test]]
+name = "log_file"
+path = "tests/log_file.rs"
+required-features = ["demo", "file-log"]
+
+[[test]]
+name = "cli_demo"
+path = "tests/cli_demo.rs"
+required-features = ["cli"]
+
 [[bin]]
 name = "battery"
 path = "src/bin/battery/main.rs"
