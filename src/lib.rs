@@ -54,3 +54,4 @@ pub use types::{
 };
 
 pub mod logging;
+pub mod settings;
