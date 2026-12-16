@@ -34,12 +34,12 @@ pub struct Discovered {
     pub backend: &'static str,
     pub class: DeviceClass,
     #[serde(skip)]
-    locator: Locator,
+    pub(crate) locator: Locator,
 }
 
 /// How to (re)connect to a discovered device. Private: users never see or type this.
 #[derive(Debug, Clone)]
-enum Locator {
+pub(crate) enum Locator {
     #[cfg(feature = "anker")]
     Anker {
         /// The exact discovered peripheral — connecting to it works on macOS
@@ -81,6 +81,8 @@ enum Locator {
     Vedirect { port: String },
     #[cfg(test)]
     Test,
+    #[cfg(feature = "demo")]
+    Simulated(crate::demo::Sim),
 }
 
 /// Options controlling discovery.
@@ -207,6 +209,15 @@ impl Discovered {
                 let b = crate::backends::VedirectMonitor::open(port)?;
                 Ok(Box::new(b))
             }
+            #[cfg(feature = "demo")]
+            Locator::Simulated(which) => {
+                use crate::demo::{Sim, SimBattery, SimStation};
+                let battery: Box<dyn Battery> = match which {
+                    Sim::Pack => Box::new(SimBattery::new()),
+                    Sim::Station => Box::new(SimStation::new()),
+                };
+                Ok(battery)
+            }
             #[cfg(test)]
             Locator::Test => Err(Error::Unsupported),
             #[allow(unreachable_patterns)]
@@ -223,6 +234,11 @@ impl Discovered {
 pub async fn discover(opts: &DiscoverOptions) -> Result<Vec<Discovered>> {
     #[allow(unused_mut)]
     let mut found: Vec<Discovered> = Vec::new();
+
+    #[cfg(feature = "demo")]
+    {
+        found.extend(crate::demo::simulated());
+    }
 
     #[cfg(any(
         feature = "anker",
@@ -892,7 +908,11 @@ mod tests {
             ..Default::default()
         };
         let started = std::time::Instant::now();
-        assert!(discover(&opts).await.unwrap().is_empty());
+        let found = discover(&opts).await.unwrap();
+        #[cfg(feature = "demo")]
+        assert_eq!(found.len(), 2, "the simulated devices are still found");
+        #[cfg(not(feature = "demo"))]
+        assert!(found.is_empty());
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 }

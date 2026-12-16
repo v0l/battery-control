@@ -36,6 +36,8 @@ mod types;
 
 pub mod auth;
 pub mod backends;
+#[cfg(feature = "demo")]
+pub mod demo;
 pub mod credentials;
 pub mod discovery;
 
