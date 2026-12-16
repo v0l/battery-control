@@ -12,13 +12,33 @@ fn main() -> eframe::Result<()> {
     if args.iter().any(|a| a == "--render-check") {
         std::process::exit(if render_check::report() { 0 } else { 1 });
     }
-    let log_dir = args.iter().find_map(|a| a.strip_prefix("--log-dir=")).map(std::path::PathBuf::from);
+    let log_dir = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--log-dir="))
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            let store = battery_control_ui::prefs::Store::state_dir();
+            let prefs = store.load();
+            battery_control_ui::prefs::log_dir(&prefs)
+        });
     if let Some(dir) = log_dir {
         unsafe {
             std::env::set_var("BATTERY_LOG_DIR", dir);
         }
     }
     let log_path = battery_control::logging::init();
+    let store = battery_control_ui::prefs::Store::state_dir();
+    let prefs = store.load();
+    if let Some(level) = &prefs.log_level {
+        unsafe {
+            std::env::set_var(battery_control::logging::ENV_LEVEL, level);
+        }
+    }
+    if let Some(retain) = &prefs.log_retain {
+        unsafe {
+            std::env::set_var(battery_control::logging::ENV_RETENTION_WINDOW, retain);
+        }
+    }
     match args.first().map(String::as_str) {
         Some("log") => {
             let action = args.get(1).map(|s| s.as_str()).unwrap_or("tail");
