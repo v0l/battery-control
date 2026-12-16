@@ -738,14 +738,14 @@ fn parse_jk02_settings(version: ProtocolVersion, data: &[u8]) -> JkSettings {
     if version == ProtocolVersion::Jk02_24S {
         // 142-153: Unknown (4 x 4 bytes)
         // 158-253: Connection wire resistances 1-24 (*0.001 Ohm)
-        for i in 0..24 {
-            s.wire_resistance[i] = get_32bit(data, 158 + i * 4) as f32 * 0.001;
+        for (i, slot) in s.wire_resistance.iter_mut().enumerate().take(24) {
+            *slot = get_32bit(data, 158 + i * 4) as f32 * 0.001;
         }
     } else {
         // JK02_32S
         // 142-269: Connection wire resistances 1-32 (*0.001 Ohm)
-        for i in 0..32 {
-            s.wire_resistance[i] = get_32bit(data, 142 + i * 4) as f32 * 0.001;
+        for (i, slot) in s.wire_resistance.iter_mut().enumerate().take(32) {
+            *slot = get_32bit(data, 142 + i * 4) as f32 * 0.001;
         }
         // 270: Device address
         // 274: Precharge time (1 byte)

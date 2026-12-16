@@ -1,7 +1,3 @@
-//! The rotating file log and the control record, proven end to end: init the
-//! log in a sandbox directory, drive a simulated device through a control
-//! write, and read the record back from the file.
-
 use battery_control::{Battery, Command};
 use std::io::Write;
 
@@ -66,11 +62,12 @@ fn a_control_write_lands_in_the_log_with_its_confirmation() {
 #[test]
 fn rotation_keeps_a_bounded_set_of_files() {
     let dir = sandbox("rotate");
+    let keep = battery_control::logging::retention();
     let file = dir.join(battery_control::logging::FILE_NAME);
     let rotate = file_rotate::FileRotate::new(
         file.clone(),
-        file_rotate::suffix::AppendCount::new(battery_control::logging::ROTATIONS),
-        file_rotate::ContentLimit::Bytes(battery_control::logging::FILE_BYTES),
+        file_rotate::suffix::AppendCount::new(keep),
+        file_rotate::ContentLimit::Bytes(battery_control::logging::file_bytes()),
         file_rotate::compression::Compression::OnRotate(1),
         None,
     );
@@ -90,9 +87,9 @@ fn rotation_keeps_a_bounded_set_of_files() {
         .collect();
     files.sort();
     assert!(
-        files.len() <= battery_control::logging::ROTATIONS + 1,
+        files.len() <= keep + 1,
         "rotation must keep at most {} files, found {files:?}",
-        battery_control::logging::ROTATIONS + 1
+        keep + 1
     );
     assert!(files.iter().any(|f| f == "battery-control.log"), "the live file must exist");
     let _ = std::fs::remove_dir_all(&dir);

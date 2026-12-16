@@ -1,10 +1,3 @@
-//! `battery` — a backend-agnostic CLI for batteries, BMSes and power stations.
-//!
-//! Batteries are identified by their **hardware id** (BLE address/UUID or serial
-//! port), discovered across every transport. You never specify a backend.
-//! `--demo` swaps real hardware for the simulated devices, so every command
-//! (including control writes and their log records) can be exercised headless.
-
 use battery_control::{discover, resolve, Battery, Command, DiscoverOptions, Result};
 use clap::{Parser, Subcommand};
 use std::time::Duration;
@@ -30,7 +23,6 @@ struct Cli {
     #[arg(long, global = true, default_value_t = false)]
     json: bool,
 
-    /// Use the simulated devices instead of real hardware.
     #[arg(long, global = true, default_value_t = false)]
     demo: bool,
 
@@ -66,7 +58,6 @@ enum Cmd {
         target: String,
         value: String,
     },
-    /// The log: where it is, its last lines, an export or its level.
     Log {
         #[command(subcommand)]
         action: LogCmd,
@@ -75,18 +66,14 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum LogCmd {
-    /// Print the log file path.
     Path,
-    /// Print the last N lines of the log.
     Tail {
         #[arg(long, default_value_t = 20)]
         lines: usize,
     },
-    /// Copy the log file to a destination path.
     Export {
         dest: String,
     },
-    /// Print the log level (BATTERY_LOG or RUST_LOG, default info).
     Level,
 }
 
@@ -118,50 +105,47 @@ async fn run(cli: Cli) -> Result<()> {
     if !cli.demo {
         startup_block(&cli);
     }
-    match &cli.command {
-        Cmd::Log { action } => {
-            match action {
-                LogCmd::Path => match battery_control::logging::path() {
-                    Some(p) => println!("{}", p.display()),
-                    None => {
-                        println!("no file log");
-                        std::process::exit(1);
-                    }
-                },
-                LogCmd::Tail { lines } => {
-                    let Some(path) = battery_control::logging::path() else {
-                        println!("no file log");
-                        std::process::exit(1);
-                    };
-                    let text = std::fs::read_to_string(&path)
-                        .map_err(|e| battery_control::Error::Backend(format!("{}: {e}", path.display())))?;
-                    let start = text.lines().count().saturating_sub(*lines);
-                    for line in text.lines().skip(start) {
-                        println!("{line}");
-                    }
+    if let Cmd::Log { action } = &cli.command {
+        match action {
+            LogCmd::Path => match battery_control::logging::path() {
+                Some(p) => println!("{}", p.display()),
+                None => {
+                    println!("no file log");
+                    std::process::exit(1);
                 }
-                LogCmd::Export { dest } => {
-                    let Some(path) = battery_control::logging::path() else {
-                        println!("no file log");
-                        std::process::exit(1);
-                    };
-                    std::fs::copy(&path, dest).map_err(|e| {
-                        battery_control::Error::Backend(format!("export to {dest}: {e}"))
-                    })?;
-                    println!("exported {} to {dest}", path.display());
-                }
-                LogCmd::Level => {
-                    println!(
-                        "{}",
-                        battery_control::logging::configured_level()
-                            .to_string()
-                            .to_ascii_lowercase()
-                    );
+            },
+            LogCmd::Tail { lines } => {
+                let Some(path) = battery_control::logging::path() else {
+                    println!("no file log");
+                    std::process::exit(1);
+                };
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|e| battery_control::Error::Backend(format!("{}: {e}", path.display())))?;
+                let start = text.lines().count().saturating_sub(*lines);
+                for line in text.lines().skip(start) {
+                    println!("{line}");
                 }
             }
-            return Ok(());
+            LogCmd::Export { dest } => {
+                let Some(path) = battery_control::logging::path() else {
+                    println!("no file log");
+                    std::process::exit(1);
+                };
+                std::fs::copy(&path, dest).map_err(|e| {
+                    battery_control::Error::Backend(format!("export to {dest}: {e}"))
+                })?;
+                println!("exported {} to {dest}", path.display());
+            }
+            LogCmd::Level => {
+                println!(
+                    "{}",
+                    battery_control::logging::configured_level()
+                        .to_string()
+                        .to_ascii_lowercase()
+                );
+            }
         }
-        _ => {}
+        return Ok(());
     }
     match &cli.command {
         Cmd::Scan => {
@@ -228,8 +212,6 @@ async fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
-/// The startup block: version, platform, paths, settings and the adapters
-/// discovery found. Logged before any device work.
 fn startup_block(cli: &Cli) {
     log::info!(
         "battery {} starting: os={} demo={} ble_scan={} serial_probe={} level={} json={}",
@@ -257,9 +239,7 @@ async fn connect(cli: &Cli, query: &str) -> Result<Box<dyn Battery>> {
     chosen.connect(cli.ble_secs).await
 }
 
-/// A boolean value maps to `Toggle`; anything else maps to `Set`.
 fn build_command(target: &str, value: &str) -> Result<Command> {
-    // Normalize ids: lowercase, hyphens to underscores (charge-limit -> charge_limit).
     let id = target.to_ascii_lowercase().replace('-', "_");
     match value.to_ascii_lowercase().as_str() {
         "on" | "true" | "1" => Ok(Command::Toggle { id, on: true }),

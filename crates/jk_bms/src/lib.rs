@@ -421,8 +421,8 @@ mod tests {
 
         assert!(flags.got_volts);
         assert_eq!(pack.cells, 16);
-        for i in 0..16 {
-            assert!((pack.cellvolt[i] - 3.315).abs() < 0.001, "cell {} = {}", i, pack.cellvolt[i]);
+        for (i, cell) in pack.cellvolt.iter().enumerate().take(16) {
+            assert!((*cell - 3.315).abs() < 0.001, "cell {} = {}", i, cell);
         }
         assert!((pack.voltage - 53.056).abs() < 0.01);
         assert!((pack.current - (-9.058)).abs() < 0.01);

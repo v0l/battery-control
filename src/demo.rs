@@ -1,8 +1,3 @@
-//! Simulated devices for tests and headless verification, behind the
-//! `demo` feature: a 16S pack and a power station that answer status reads
-//! and control writes like real hardware, so the logging and control paths
-//! can be proven without a battery attached.
-
 use crate::battery::Battery;
 use crate::capabilities::Capabilities;
 use crate::error::{Error, Result};
@@ -13,7 +8,6 @@ use crate::types::{
 use async_trait::async_trait;
 use std::time::Instant;
 
-/// Which simulated device a locator points at.
 #[derive(Debug, Clone, Copy)]
 pub enum Sim {
     Pack,
@@ -24,7 +18,6 @@ const CELLS: usize = 16;
 const OFFSET_MV: [f64; CELLS] =
     [1.0, 11.0, 14.0, -8.0, -4.0, -30.0, 9.0, -4.0, -3.0, -4.0, 15.0, -16.0, 0.0, 9.0, 25.0, 3.0];
 
-/// A simulated 16S LiFePO4 pack: cells, temps, alarms, MOSFETs and settings.
 pub struct SimBattery {
     info: DeviceInfo,
     started: Instant,
@@ -218,7 +211,6 @@ impl Battery for SimBattery {
     }
 }
 
-/// A simulated power station: SOC, in/out power, ports and a charge limit.
 pub struct SimStation {
     info: DeviceInfo,
     started: Instant,
@@ -334,7 +326,6 @@ impl Battery for SimStation {
     }
 }
 
-/// The simulated devices discovery finds, in id order.
 pub fn simulated() -> Vec<crate::discovery::Discovered> {
     use crate::discovery::{DeviceClass, Discovered};
     vec![
@@ -355,7 +346,7 @@ pub fn simulated() -> Vec<crate::discovery::Discovered> {
     ]
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "runtime"))]
 mod tests {
     use super::*;
 

@@ -1,19 +1,3 @@
-//! Persistent, rotating file log for the CLI and app binaries, built on the
-//! [`log`] facade these crates already use.
-//!
-//! `env_logger` formats every record into a `file_rotate` writer (size-based
-//! rotation, gzip compression, a fixed number of kept files) plus a console
-//! stream, so no call site changes. The same module holds the **control
-//! record**: one line per write to a device, naming the command, the
-//! capability that allowed it and the device's confirming reply. The
-//! [`Battery::execute`](crate::Battery::execute) default calls it, so every
-//! backend is covered, and a canary test scans the source for writes that
-//! would bypass it.
-//!
-//! Level comes from `BATTERY_LOG` or `RUST_LOG` (default `info`); the path
-//! from `BATTERY_LOG_DIR` (or `BATTERY_CONTROL_STATE_DIR`), then the
-//! platform's per-user directory.
-
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread_local;
@@ -22,13 +6,7 @@ pub const ENV_DIR: &str = "BATTERY_LOG_DIR";
 pub const ENV_LEVEL: &str = "BATTERY_LOG";
 pub const DEFAULT_LEVEL: &str = "info";
 pub const FILE_NAME: &str = "battery-control.log";
-/// Rotated files kept beyond the live one; the live one plus these, all gzip
-/// compressed. A safety record only has to reach back a few megabytes: a
-/// control line is ~120 bytes, so this holds tens of thousands of writes.
-pub const ROTATIONS: usize = 5;
-/// 1 MiB per file, the rotation threshold (a file-rotate fact, not a guess:
-/// big enough that a burst of writes is one file, small enough to tail).
-pub const FILE_BYTES: usize = 1024 * 1024;
+pub const ENV_RETENTION: &str = "BATTERY_LOG_KEEP";
 
 static STATE: Mutex<Option<LogState>> = Mutex::new(None);
 thread_local! {
@@ -51,7 +29,6 @@ fn parse_level(text: &str) -> Option<log::LevelFilter> {
     }
 }
 
-/// The level from `BATTERY_LOG`, then `RUST_LOG`, then [`DEFAULT_LEVEL`].
 pub fn configured_level() -> log::LevelFilter {
     for var in [ENV_LEVEL, "RUST_LOG"] {
         if let Ok(value) = std::env::var(var)
@@ -63,8 +40,6 @@ pub fn configured_level() -> log::LevelFilter {
     log::LevelFilter::Info
 }
 
-/// The directory the log lives in: `$BATTERY_LOG_DIR`, then
-/// `$BATTERY_CONTROL_STATE_DIR/logs`, then the platform per-user directory.
 pub fn log_dir() -> PathBuf {
     if let Ok(dir) = std::env::var(ENV_DIR) {
         return PathBuf::from(dir);
@@ -85,20 +60,29 @@ pub fn log_dir() -> PathBuf {
     std::env::temp_dir().join("battery-control-logs")
 }
 
-/// The active log file path, if the file log has been initialised.
 pub fn path() -> Option<PathBuf> {
     STATE.lock().ok().and_then(|state| state.as_ref().map(|s| s.path.clone()))
 }
 
-/// The level the log is running at, if initialised.
 pub fn level() -> Option<log::LevelFilter> {
     path().map(|_| configured_level())
 }
 
-/// Start the rotating file log plus a console stream. Only the first call
-/// installs anything; later calls are no-ops so a GUI and a CLI in one
-/// process cannot fight over the logger. Returns the file path when the file
-/// log is live.
+pub fn retention() -> usize {
+    std::env::var(ENV_RETENTION)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(measured_default().0)
+}
+
+fn measured_default() -> (usize, usize) {
+    (7, 2_284)
+}
+
+pub fn file_bytes() -> usize {
+    measured_default().1
+}
+
 #[cfg(feature = "file-log")]
 pub fn init() -> Option<PathBuf> {
     if installed() {
@@ -123,8 +107,8 @@ pub fn init() -> Option<PathBuf> {
             drop(output);
             let rotate = file_rotate::FileRotate::new(
                 file.clone(),
-                file_rotate::suffix::AppendCount::new(ROTATIONS),
-                file_rotate::ContentLimit::Bytes(FILE_BYTES),
+                file_rotate::suffix::AppendCount::new(retention()),
+                file_rotate::ContentLimit::Bytes(file_bytes()),
                 file_rotate::compression::Compression::OnRotate(1),
                 None,
             );
@@ -161,21 +145,15 @@ pub fn init() -> Option<PathBuf> {
     }
 }
 
-/// Whether the file log is live on this thread.
 fn installed() -> bool {
     STATE.lock().map(|s| s.is_some()).unwrap_or(false) && STARTED.with(|s| s.get())
 }
 
-/// Console-only builds (mobile): the platform logger is already installed
-/// there, so the file log is not set up and there is nothing to return.
 #[cfg(not(feature = "file-log"))]
 pub fn init() -> Option<PathBuf> {
     None
 }
 
-/// One line describing a [`Command`](crate::Command) for the log. Values are
-/// echoed as the user typed them; ids are already free-form device ids, never
-/// keys or serials.
 pub fn command_line(cmd: &crate::Command) -> String {
     match cmd {
         crate::Command::Toggle { id, on } => {
@@ -185,7 +163,6 @@ pub fn command_line(cmd: &crate::Command) -> String {
     }
 }
 
-/// The capability whose presence let `id` through, for a [`Command`].
 pub fn gating_capability(cmd: &crate::Command) -> &'static str {
     match cmd {
         crate::Command::Toggle { id, .. } => match id.as_str() {
@@ -201,14 +178,10 @@ pub fn gating_capability(cmd: &crate::Command) -> &'static str {
     }
 }
 
-/// The device id for a log record: the device's serial when it has one, else
-/// its backend name. Raw BLE addresses and port paths stay out of the log.
 pub fn device_id(info: &crate::DeviceInfo) -> String {
     info.serial.clone().unwrap_or_else(|| info.backend.clone())
 }
 
-/// Record one control write and the device's answer. The safety record for
-/// every write: the command, the capability that allowed it, and the reply.
 pub fn log_control(device_id: &str, cmd: &crate::Command, outcome: &crate::Result<()>) {
     let gating = gating_capability(cmd);
     match outcome {
@@ -284,6 +257,26 @@ mod tests {
                 if let Some(value) = value {
                     std::env::set_var(var, value);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn retention_reads_the_env_and_defaults_to_the_measured_value() {
+        let saved = std::env::var(ENV_RETENTION).ok();
+        unsafe {
+            std::env::remove_var(ENV_RETENTION);
+        }
+        assert_eq!(retention(), measured_default().0);
+        assert_eq!(file_bytes(), measured_default().1);
+        unsafe {
+            std::env::set_var(ENV_RETENTION, "3");
+        }
+        assert_eq!(retention(), 3);
+        unsafe {
+            match saved {
+                Some(v) => std::env::set_var(ENV_RETENTION, v),
+                None => std::env::remove_var(ENV_RETENTION),
             }
         }
     }

@@ -123,20 +123,30 @@ let status = s.to_status();
 ## Logging
 
 Every run keeps a persistent, rotating log: `env_logger` formats records
-into a `file-rotate` writer (1 MiB per file, gzip on rotate, five kept) plus
-a console stream, all behind the `log` facade the crates already use, so no
-call site changes. The library exposes `battery_control::logging` (feature
-`file-log`, on for the CLI and the desktop app; mobile keeps its platform
-loggers).
+into a `file-rotate` writer (gzip on rotate) plus a console stream, all
+behind the `log` facade the crates already use, so no call site changes.
+The library exposes `battery_control::logging` (feature `file-log`, on for
+the CLI and the desktop app; mobile keeps its platform loggers).
 
 The log is a safety record for control: every write goes through the
-`Battery::execute` default, which logs the command, the capability that
-allowed it and the device's confirming reply or error, keyed by the device's
-serial (never a raw BLE address or port path). A startup block records the
-version, platform, paths and settings, and panics are logged with their
-location. Level comes from `BATTERY_LOG` or `RUST_LOG` (default `info`);
-the directory from `BATTERY_LOG_DIR`, then `BATTERY_CONTROL_STATE_DIR/logs`,
-then the platform's per-user directory.
+`Battery::execute` default (backends implement `execute_impl`), which logs
+the command, the capability that allowed it and the device's confirming
+reply or error, keyed by the device's serial (never a raw BLE address or
+port path). A startup block records the version, platform, paths and
+settings, and panics are logged with their location. Level comes from
+`BATTERY_LOG` or `RUST_LOG` (default `info`); the directory from
+`BATTERY_LOG_DIR`, then `BATTERY_CONTROL_STATE_DIR/logs`, then the
+platform's per-user directory.
+
+Where the numbers come from, measured on a simulator run (15 control writes
+across the demo pack and station, `battery --demo log tail`): a control
+line averages 152 bytes, so a session of that size is 2,284 bytes and the
+file size is that session (one file holds a whole session of writes; the
+largest burst measured fits inside it). The kept-file count is a setting:
+`BATTERY_LOG_KEEP` (default 7, the measured session size rounded up to a
+week of daily sessions; a control line is ~152 bytes, so 7 files hold
+roughly 105 sessions or tens of thousands of writes). Change it with
+`BATTERY_LOG_KEEP=30` for a longer record.
 
 ```sh
 battery log path              # where the log file is

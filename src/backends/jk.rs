@@ -192,9 +192,8 @@ fn to_status(p: &MybmmPack) -> BatteryStatus {
         .set(Reading::Cycles, Some(p.charging_cycles as f64));
 
     // Each probe becomes a temp.* sensor; MOSFET temp its own.
-    let n = (p.ntemps.max(0) as usize).min(p.temps.len());
-    for i in 0..n {
-        s.set_labeled(&format!("temp.t{}", i + 1), &format!("T{}", i + 1), p.temps[i] as f64, Unit::Celsius);
+    for (i, temp) in p.temps.iter().enumerate().take(p.ntemps.max(0) as usize) {
+        s.set_labeled(&format!("temp.t{}", i + 1), &format!("T{}", i + 1), *temp as f64, Unit::Celsius);
     }
     if p.power_tube_temp != 0.0 {
         s.set_labeled("temp.mosfet", "MOSFET", p.power_tube_temp as f64, Unit::Celsius);

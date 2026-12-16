@@ -679,8 +679,8 @@ fn format_text(info: &JkInfo, pack: &MybmmPack) -> String {
     }
     out.push_str(&format!("{:25} {:.1} °C\n", "MOSFET Temp:", pack.power_tube_temp));
     out.push_str(&format!("{:25} {}\n", "Temp Probes:", pack.ntemps));
-    for i in 0..pack.ntemps as usize {
-        out.push_str(&format!("{:25} {:.1} °C\n", format!("  Temp {}:", i + 1), pack.temps[i]));
+    for (i, temp) in pack.temps.iter().enumerate().take(pack.ntemps as usize) {
+        out.push_str(&format!("{:25} {:.1} °C\n", format!("  Temp {}:", i + 1), temp));
     }
     out.push_str(&format!("{:25} {:.1} %\n", "SOC:", pack.soc));
     out.push_str(&format!("{:25} {:.1} %\n", "SOH:", pack.soh));
@@ -731,8 +731,8 @@ fn format_csv(info: &JkInfo, pack: &MybmmPack) -> String {
     out.push_str(&format!("CellAvg,{:.3}\n", info.cell_avg));
     out.push_str(&format!("MOSFETTemp,{:.1}\n", pack.power_tube_temp));
     out.push_str(&format!("TempProbes,{}\n", pack.ntemps));
-    for i in 0..pack.ntemps as usize {
-        out.push_str(&format!("Temp{},{:.1}\n", i + 1, pack.temps[i]));
+    for (i, temp) in pack.temps.iter().enumerate().take(pack.ntemps as usize) {
+        out.push_str(&format!("Temp{},{:.1}\n", i + 1, temp));
     }
     out.push_str(&format!("SOC,{:.1}\n", pack.soc));
     out.push_str(&format!("SOH,{:.1}\n", pack.soh));
@@ -893,9 +893,9 @@ fn format_settings_text(s: &jk_bms::JkSettings, version: &ProtocolVersion) -> St
         ProtocolVersion::Jk02_24S => 24,
         _ => 32,
     };
-    for i in 0..max_wire {
-        if s.wire_resistance[i] != 0.0 {
-            out.push_str(&format!("{:25} {:.3} Ω\n", format!("Wire Res {}:", i + 1), r3(s.wire_resistance[i])));
+    for (i, wire) in s.wire_resistance.iter().enumerate().take(max_wire) {
+        if *wire != 0.0 {
+            out.push_str(&format!("{:25} {:.3} Ω\n", format!("Wire Res {}:", i + 1), r3(*wire)));
         }
     }
 

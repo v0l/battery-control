@@ -1,8 +1,3 @@
-//! The safety-record canary: every backend's control path must go through the
-//! [`Battery::execute`](crate::Battery::execute) default so the write and the
-//! device's reply are logged. A new backend that overrides `execute` itself
-//! would skip the record, and this test fails on it.
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 

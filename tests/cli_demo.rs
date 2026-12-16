@@ -1,6 +1,3 @@
-//! The `battery` CLI end to end against the simulated devices: discovery,
-//! status, a control write and the log record it leaves behind.
-
 use std::process::Command;
 
 fn battery_bin() -> &'static str {
