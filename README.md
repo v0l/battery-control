@@ -120,6 +120,41 @@ s.feed(0x356, &voltage_current_temp_frame);
 let status = s.to_status();
 ```
 
+## Logging
+
+Every run keeps a persistent, rotating log: `env_logger` formats records
+into a `file-rotate` writer (1 MiB per file, gzip on rotate, five kept) plus
+a console stream, all behind the `log` facade the crates already use, so no
+call site changes. The library exposes `battery_control::logging` (feature
+`file-log`, on for the CLI and the desktop app; mobile keeps its platform
+loggers).
+
+The log is a safety record for control: every write goes through the
+`Battery::execute` default, which logs the command, the capability that
+allowed it and the device's confirming reply or error, keyed by the device's
+serial (never a raw BLE address or port path). A startup block records the
+version, platform, paths and settings, and panics are logged with their
+location. Level comes from `BATTERY_LOG` or `RUST_LOG` (default `info`);
+the directory from `BATTERY_LOG_DIR`, then `BATTERY_CONTROL_STATE_DIR/logs`,
+then the platform's per-user directory.
+
+```sh
+battery log path              # where the log file is
+battery log tail --lines 50   # the last lines
+battery log export out.txt    # copy it somewhere shareable
+battery log level             # the configured level
+battery-control log path      # the same for the app binary
+```
+
+`--demo` on either binary swaps real hardware for simulated devices
+(`battery_control::demo`), so the whole path including the control records
+can be proven headless:
+
+```sh
+battery --demo set demo:pack charging off
+battery --demo log tail
+```
+
 ## Data model
 
 `BatteryStatus` normalizes across classes (`current` is **+charge / -discharge**):
