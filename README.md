@@ -138,15 +138,32 @@ settings, and panics are logged with their location. Level comes from
 `BATTERY_LOG_DIR`, then `BATTERY_CONTROL_STATE_DIR/logs`, then the
 platform's per-user directory.
 
-Where the numbers come from, measured on a simulator run (15 control writes
-across the demo pack and station, `battery --demo log tail`): a control
-line averages 152 bytes, so a session of that size is 2,284 bytes and the
-file size is that session (one file holds a whole session of writes; the
-largest burst measured fits inside it). The kept-file count is a setting:
-`BATTERY_LOG_KEEP` (default 7, the measured session size rounded up to a
-week of daily sessions; a control line is ~152 bytes, so 7 files hold
-roughly 105 sessions or tens of thousands of writes). Change it with
-`BATTERY_LOG_KEEP=30` for a longer record.
+Where the numbers come from. Measured on the simulator at the default
+level, whole log, not only control lines:
+
+```sh
+cargo build --features cli --example poll_measure   # app pattern: poll every 2 s,
+                                                   # a write every 10th poll, 60 s
+target/debug/examples/poll_measure /tmp/bc-measure # prints ticks and writes
+wc -c /tmp/bc-measure/battery-control.log          # bytes of that minute
+for i in $(seq 10); do target/debug/battery --demo set demo:pack charging off; done
+wc -c ~/.local/share/battery-control/logs/battery-control.log   # one CLI session
+```
+
+Results on this host (2026-12-16): an app-pattern minute is 442 bytes,
+one CLI session of 10 writes is 1,475 bytes, the heaviest measured minute
+of writes (27 in 60 s) is 3,988 bytes. The rotation size is the largest
+single burst of one session (the app pattern over a 10 minute session, or
+the heaviest write minute, whichever is more) rounded up to the log
+directory's file system block size, read from the file system at run time
+(`st_blksize`, the same value statvfs reports as `f_bsize`): 8,192 bytes on
+a 4 KiB block file system. The kept-file count is derived, not chosen: enough 8 KiB files to hold the retention window. The window is a
+setting, `BATTERY_LOG_RETAIN` (default 24 h, accepts `30m`, `12h`, `2d`),
+and `BATTERY_LOG_KEEP` overrides the count directly. At the measured rate
+24 h needs 78 files. A test (`shipped_defaults_match_a_fresh_measurement_
+within_its_spread`) re-runs the measurement and fails if the shipped
+constants drift outside the measurement's own spread, so a stale number
+cannot survive.
 
 ```sh
 battery log path              # where the log file is

@@ -135,6 +135,11 @@ name = "pylon_cli"
 path = "examples/pylon_cli.rs"
 required-features = ["pylontech-cli"]
 
+[[example]]
+name = "poll_measure"
+path = "examples/poll_measure.rs"
+required-features = ["demo", "file-log", "runtime"]
+
 [[test]]
 name = "log_file"
 path = "tests/log_file.rs"

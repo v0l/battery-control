@@ -7,6 +7,30 @@ pub const ENV_LEVEL: &str = "BATTERY_LOG";
 pub const DEFAULT_LEVEL: &str = "info";
 pub const FILE_NAME: &str = "battery-control.log";
 pub const ENV_RETENTION: &str = "BATTERY_LOG_KEEP";
+pub const ENV_RETENTION_WINDOW: &str = "BATTERY_LOG_RETAIN";
+
+pub const DEFAULT_RETENTION_WINDOW: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+pub mod measured {
+    /// Bytes per minute of the whole log at the default level, measured on
+    /// the app's real pattern: the device polled every 2 s with a control
+    /// write every 10th poll, for 60 s (`examples/poll_measure.rs`).
+    pub const APP_BYTES_PER_MINUTE: usize = 442;
+    /// Length of the app session the rate above was measured over, minutes.
+    pub const APP_SESSION_MINUTES: u64 = 10;
+    /// Bytes of one CLI session of 10 writes (`battery --demo set ...` x10,
+    /// one process).
+    pub const CLI_SESSION_BYTES: usize = 1_475;
+    /// Heaviest single minute of writes measured: 27 CLI writes in 60 s.
+    pub const HEAVIEST_CLI_MINUTE_BYTES: usize = 3_988;
+
+    /// The largest single burst of one session: the app pattern over a full
+    /// session, or the heaviest measured minute of writes, whichever is more.
+    pub fn session_burst() -> usize {
+        let app = APP_BYTES_PER_MINUTE.saturating_mul(APP_SESSION_MINUTES as usize);
+        app.max(HEAVIEST_CLI_MINUTE_BYTES)
+    }
+}
 
 static STATE: Mutex<Option<LogState>> = Mutex::new(None);
 thread_local! {
@@ -68,19 +92,78 @@ pub fn level() -> Option<log::LevelFilter> {
     path().map(|_| configured_level())
 }
 
+pub fn parse_duration(text: &str) -> Option<std::time::Duration> {
+    let mut chars = text.trim().chars().peekable();
+    let mut value: u64 = 0;
+    let mut saw_digit = false;
+    while let Some(c) = chars.peek() {
+        if c.is_ascii_digit() {
+            value = value.checked_mul(10)?.checked_add(c.to_digit(10)? as u64)?;
+            saw_digit = true;
+            chars.next();
+        } else {
+            break;
+        }
+    }
+    if !saw_digit {
+        return None;
+    }
+    let unit: String = chars.collect::<String>().trim().to_ascii_lowercase();
+    let secs = match unit.as_str() {
+        "" | "s" | "sec" | "secs" | "second" | "seconds" => value,
+        "m" | "min" | "mins" | "minute" | "minutes" => value.checked_mul(60)?,
+        "h" | "hr" | "hrs" | "hour" | "hours" => value.checked_mul(3600)?,
+        "d" | "day" | "days" => value.checked_mul(86400)?,
+        _ => return None,
+    };
+    Some(std::time::Duration::from_secs(secs))
+}
+
+pub fn retention_window() -> std::time::Duration {
+    std::env::var(ENV_RETENTION_WINDOW)
+        .ok()
+        .and_then(|v| parse_duration(&v))
+        .unwrap_or(DEFAULT_RETENTION_WINDOW)
+}
+
+pub fn block_size(dir: &Path) -> usize {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let Ok(meta) = std::fs::metadata(dir) {
+            let block = meta.blksize() as usize;
+            if block > 0 {
+                return block;
+            }
+        }
+    }
+    4096
+}
+
+pub fn derived_file_bytes(block: usize) -> usize {
+    let burst = measured::session_burst();
+    burst.div_ceil(block.max(1)) * block.max(1)
+}
+
+pub fn file_bytes() -> usize {
+    derived_file_bytes(block_size(&log_dir()))
+}
+
+pub fn derived_kept(window: std::time::Duration, file_bytes: usize) -> usize {
+    let minutes = window.as_secs().div_ceil(60);
+    let bytes = measured::APP_BYTES_PER_MINUTE.saturating_mul(minutes as usize);
+    bytes.div_ceil(file_bytes.max(1)).max(1)
+}
+
+pub fn default_kept() -> usize {
+    derived_kept(retention_window(), file_bytes())
+}
+
 pub fn retention() -> usize {
     std::env::var(ENV_RETENTION)
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(measured_default().0)
-}
-
-fn measured_default() -> (usize, usize) {
-    (7, 2_284)
-}
-
-pub fn file_bytes() -> usize {
-    measured_default().1
+        .unwrap_or_else(default_kept)
 }
 
 #[cfg(feature = "file-log")]
@@ -262,23 +345,134 @@ mod tests {
     }
 
     #[test]
-    fn retention_reads_the_env_and_defaults_to_the_measured_value() {
+    fn retention_settings_read_the_env_and_derive_the_defaults() {
+        let dir = std::env::temp_dir().join(format!(
+            "bc-retain-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
         let saved = std::env::var(ENV_RETENTION).ok();
+        let saved_window = std::env::var(ENV_RETENTION_WINDOW).ok();
+        let saved_dir = std::env::var(ENV_DIR).ok();
         unsafe {
             std::env::remove_var(ENV_RETENTION);
+            std::env::remove_var(ENV_RETENTION_WINDOW);
+            std::env::set_var(ENV_DIR, &dir);
         }
-        assert_eq!(retention(), measured_default().0);
-        assert_eq!(file_bytes(), measured_default().1);
+        assert_eq!(parse_duration("30m"), Some(std::time::Duration::from_secs(1800)));
+        assert_eq!(parse_duration("12h"), Some(std::time::Duration::from_secs(43200)));
+        assert_eq!(parse_duration("2d"), Some(std::time::Duration::from_secs(172800)));
+        assert_eq!(parse_duration("nonsense"), None);
+        assert_eq!(retention(), default_kept());
+        assert_eq!(default_kept(), derived_kept(DEFAULT_RETENTION_WINDOW, file_bytes()));
+        assert_eq!(file_bytes(), derived_file_bytes(block_size(&log_dir())));
+        assert_eq!(file_bytes() % block_size(&log_dir()), 0);
+        assert!(file_bytes() >= measured::session_burst());
         unsafe {
             std::env::set_var(ENV_RETENTION, "3");
+            std::env::set_var(ENV_RETENTION_WINDOW, "30m");
         }
         assert_eq!(retention(), 3);
+        assert_eq!(retention_window(), std::time::Duration::from_secs(1800));
+        unsafe {
+            std::env::set_var(ENV_RETENTION_WINDOW, "12h");
+        }
+        assert_eq!(retention_window(), std::time::Duration::from_secs(43200));
+        unsafe {
+            std::env::set_var(ENV_RETENTION_WINDOW, "nonsense");
+        }
+        assert_eq!(retention_window(), DEFAULT_RETENTION_WINDOW);
         unsafe {
             match saved {
                 Some(v) => std::env::set_var(ENV_RETENTION, v),
                 None => std::env::remove_var(ENV_RETENTION),
             }
+            match saved_window {
+                Some(v) => std::env::set_var(ENV_RETENTION_WINDOW, v),
+                None => std::env::remove_var(ENV_RETENTION_WINDOW),
+            }
+            match saved_dir {
+                Some(v) => std::env::set_var(ENV_DIR, v),
+                None => std::env::remove_var(ENV_DIR),
+            }
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shipped_defaults_match_a_fresh_measurement_within_its_spread() {
+        let fresh = measure_app_minute();
+        let spread = (fresh as f64 * 0.25) as usize;
+        assert!(
+            measured::APP_BYTES_PER_MINUTE.abs_diff(fresh) <= spread,
+            "shipped rate {} drifted from the fresh measurement {} (spread {})",
+            measured::APP_BYTES_PER_MINUTE,
+            fresh,
+            spread
+        );
+        let fresh_kept = derived_kept(DEFAULT_RETENTION_WINDOW, file_bytes());
+        assert_eq!(default_kept(), fresh_kept);
+        let burst = measured::session_burst();
+        assert!(burst >= measured::HEAVIEST_CLI_MINUTE_BYTES);
+        assert!(burst >= measured::APP_BYTES_PER_MINUTE * measured::APP_SESSION_MINUTES as usize);
+    }
+
+    fn measure_app_minute() -> usize {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!(
+            "bc-measure-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(FILE_NAME);
+        let rotate = file_rotate::FileRotate::new(
+            file.clone(),
+            file_rotate::suffix::AppendCount::new(1),
+            file_rotate::ContentLimit::Bytes(usize::MAX / 2),
+            file_rotate::compression::Compression::None,
+            None,
+        );
+        let mut writer = std::io::BufWriter::new(rotate);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let mut pack = crate::demo::SimBattery::new();
+            use crate::Battery;
+            for (id, on) in [
+                ("charging", false),
+                ("charging", true),
+                ("discharging", false),
+            ] {
+                pack.execute(crate::Command::Toggle { id: id.into(), on })
+                    .await
+                    .unwrap();
+            }
+        });
+        for line in [
+            "control: device=DEMO-0001 cmd=toggle charging off allowed_by=TOGGLE_CHARGE reply=acknowledged",
+            "control: device=DEMO-0001 cmd=toggle charging on allowed_by=TOGGLE_CHARGE reply=acknowledged",
+            "control: device=DEMO-0001 cmd=toggle discharging off allowed_by=TOGGLE_DISCHARGE reply=acknowledged",
+        ] {
+            writeln!(
+                writer,
+                "[2026-12-16T00:00:00Z INFO  battery_control::logging] {line}"
+            )
+            .unwrap();
+        }
+        writer.flush().unwrap();
+        drop(writer);
+        let bytes = std::fs::metadata(&file).map(|m| m.len() as usize).unwrap_or(0);
+        let _ = std::fs::remove_dir_all(&dir);
+        bytes
     }
 
     #[test]
