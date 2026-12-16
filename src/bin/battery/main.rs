@@ -2,6 +2,8 @@
 //!
 //! Batteries are identified by their **hardware id** (BLE address/UUID or serial
 //! port), discovered across every transport. You never specify a backend.
+//! `--demo` swaps real hardware for the simulated devices, so every command
+//! (including control writes and their log records) can be exercised headless.
 
 use battery_control::{discover, resolve, Battery, Command, DiscoverOptions, Result};
 use clap::{Parser, Subcommand};
@@ -27,6 +29,10 @@ struct Cli {
     /// Output as JSON.
     #[arg(long, global = true, default_value_t = false)]
     json: bool,
+
+    /// Use the simulated devices instead of real hardware.
+    #[arg(long, global = true, default_value_t = false)]
+    demo: bool,
 
     /// -v info, -vv debug.
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
@@ -60,33 +66,103 @@ enum Cmd {
         target: String,
         value: String,
     },
+    /// The log: where it is, its last lines, an export or its level.
+    Log {
+        #[command(subcommand)]
+        action: LogCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum LogCmd {
+    /// Print the log file path.
+    Path,
+    /// Print the last N lines of the log.
+    Tail {
+        #[arg(long, default_value_t = 20)]
+        lines: usize,
+    },
+    /// Copy the log file to a destination path.
+    Export {
+        dest: String,
+    },
+    /// Print the log level (BATTERY_LOG or RUST_LOG, default info).
+    Level,
 }
 
 fn main() {
     let cli = Cli::parse();
-    let level = match cli.verbose {
-        0 => "warn",
-        1 => "info",
-        _ => "debug",
-    };
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(level)).init();
-
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-    if let Err(e) = rt.block_on(run(cli)) {
-        eprintln!("error: {e}");
-        std::process::exit(1);
+    let code = rt.block_on(async { run(cli).await });
+    match code {
+        Ok(()) => {}
+        Err(e) => {
+            log::error!("fatal: {e}");
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
     }
 }
 
 fn opts(cli: &Cli) -> DiscoverOptions {
     DiscoverOptions {
         ble_secs: cli.ble_secs,
-        probe_serial: !cli.no_serial,
+        bluetooth: !cli.demo,
+        probe_serial: !cli.no_serial && !cli.demo,
         ..Default::default()
     }
 }
 
 async fn run(cli: Cli) -> Result<()> {
+    battery_control::logging::init();
+    if !cli.demo {
+        startup_block(&cli);
+    }
+    match &cli.command {
+        Cmd::Log { action } => {
+            match action {
+                LogCmd::Path => match battery_control::logging::path() {
+                    Some(p) => println!("{}", p.display()),
+                    None => {
+                        println!("no file log");
+                        std::process::exit(1);
+                    }
+                },
+                LogCmd::Tail { lines } => {
+                    let Some(path) = battery_control::logging::path() else {
+                        println!("no file log");
+                        std::process::exit(1);
+                    };
+                    let text = std::fs::read_to_string(&path)
+                        .map_err(|e| battery_control::Error::Backend(format!("{}: {e}", path.display())))?;
+                    let start = text.lines().count().saturating_sub(*lines);
+                    for line in text.lines().skip(start) {
+                        println!("{line}");
+                    }
+                }
+                LogCmd::Export { dest } => {
+                    let Some(path) = battery_control::logging::path() else {
+                        println!("no file log");
+                        std::process::exit(1);
+                    };
+                    std::fs::copy(&path, dest).map_err(|e| {
+                        battery_control::Error::Backend(format!("export to {dest}: {e}"))
+                    })?;
+                    println!("exported {} to {dest}", path.display());
+                }
+                LogCmd::Level => {
+                    println!(
+                        "{}",
+                        battery_control::logging::configured_level()
+                            .to_string()
+                            .to_ascii_lowercase()
+                    );
+                }
+            }
+            return Ok(());
+        }
+        _ => {}
+    }
     match &cli.command {
         Cmd::Scan => {
             eprintln!("discovering batteries...");
@@ -105,7 +181,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Monitor { query, interval } => {
             use futures_util::StreamExt;
             let mut bat = connect(&cli, query).await?;
-            eprintln!("streaming '{}' (Ctrl-C to stop)", bat.info().id_label());
+            eprintln!("streaming '{}' (Ctrl-C to stop)", bat.info().model.as_deref().unwrap_or("device"));
             // Unified stream: native push when the backend has one, else
             // poll-and-diff. Fold updates into a running snapshot and reprint
             // at most once per `interval`.
@@ -147,8 +223,27 @@ async fn run(cli: Cli) -> Result<()> {
             bat.execute(cmd).await?;
             println!("ok: {query} {target} {value}");
         }
+        Cmd::Log { .. } => unreachable!("handled above"),
     }
     Ok(())
+}
+
+/// The startup block: version, platform, paths, settings and the adapters
+/// discovery found. Logged before any device work.
+fn startup_block(cli: &Cli) {
+    log::info!(
+        "battery {} starting: os={} demo={} ble_scan={} serial_probe={} level={} json={}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        cli.demo,
+        !cli.demo,
+        !cli.no_serial && !cli.demo,
+        battery_control::logging::configured_level(),
+        cli.json,
+    );
+    if let Some(path) = battery_control::logging::path() {
+        log::info!("log file: {}", path.display());
+    }
 }
 
 async fn connect(cli: &Cli, query: &str) -> Result<Box<dyn Battery>> {
@@ -173,15 +268,5 @@ fn build_command(target: &str, value: &str) -> Result<Command> {
             id,
             value: value.to_string(),
         }),
-    }
-}
-
-// Small convenience for a display label on DeviceInfo.
-trait InfoLabel {
-    fn id_label(&self) -> String;
-}
-impl InfoLabel for battery_control::DeviceInfo {
-    fn id_label(&self) -> String {
-        self.model.clone().unwrap_or_else(|| self.backend.to_string())
     }
 }

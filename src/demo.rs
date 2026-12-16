@@ -3,7 +3,6 @@
 //! and control writes like real hardware, so the logging and control paths
 //! can be proven without a battery attached.
 
-use crate::auth::{AuthInput, AuthState};
 use crate::battery::Battery;
 use crate::capabilities::Capabilities;
 use crate::error::{Error, Result};

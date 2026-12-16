@@ -15,7 +15,8 @@
 //! platform's per-user directory.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
+use std::thread_local;
 
 pub const ENV_DIR: &str = "BATTERY_LOG_DIR";
 pub const ENV_LEVEL: &str = "BATTERY_LOG";
@@ -30,7 +31,9 @@ pub const ROTATIONS: usize = 5;
 pub const FILE_BYTES: usize = 1024 * 1024;
 
 static STATE: Mutex<Option<LogState>> = Mutex::new(None);
-static STARTED: OnceLock<()> = OnceLock::new();
+thread_local! {
+    static STARTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 struct LogState {
     path: PathBuf,
@@ -98,14 +101,18 @@ pub fn level() -> Option<log::LevelFilter> {
 /// log is live.
 #[cfg(feature = "file-log")]
 pub fn init() -> Option<PathBuf> {
-    if STARTED.set(()).is_err() {
+    if installed() {
         return path();
     }
     let level = configured_level();
     let dir = log_dir();
     let _ = std::fs::create_dir_all(&dir);
     let file = dir.join(FILE_NAME);
+    let file_only = installed();
     let console = move || {
+        if file_only {
+            return;
+        }
         let _ = env_logger::Builder::from_env(
             env_logger::Env::default().default_filter_or(level.to_string().to_ascii_lowercase()),
         )
@@ -143,13 +150,20 @@ pub fn init() -> Option<PathBuf> {
             false
         }
     };
-    console();
+    if !cfg!(target_os = "android") && !cfg!(target_os = "ios") {
+        console();
+    }
+    STARTED.with(|s| s.set(true));
     if installed {
-        log::info!("log file: {}", file.display());
         Some(file)
     } else {
         None
     }
+}
+
+/// Whether the file log is live on this thread.
+fn installed() -> bool {
+    STATE.lock().map(|s| s.is_some()).unwrap_or(false) && STARTED.with(|s| s.get())
 }
 
 /// Console-only builds (mobile): the platform logger is already installed
