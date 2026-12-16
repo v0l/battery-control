@@ -18,6 +18,7 @@ pub trait Settings {
     fn get(&self, key: &str) -> Option<String>;
     fn set(&mut self, key: &str, value: &str) -> Result<()>;
     fn keys(&self) -> Vec<String>;
+    fn known(&self) -> Vec<String>;
     fn export(&self, dest: &Path) -> Result<()>;
     fn import(&mut self, source: &Path) -> Result<()>;
     fn flush(&mut self);
@@ -95,6 +96,10 @@ impl Settings for FileSettings {
 
     fn keys(&self) -> Vec<String> {
         self.values.lock().expect("settings store").keys().cloned().collect()
+    }
+
+    fn known(&self) -> Vec<String> {
+        KEYS.iter().map(|k| k.to_string()).collect()
     }
 
     fn export(&self, dest: &Path) -> Result<()> {
