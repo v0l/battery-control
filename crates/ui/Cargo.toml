@@ -41,6 +41,7 @@ battery_control = { path = "../..", features = [
     "pylontech-can",
     "pylontech-rs485",
     "pylontech-cli",
+    "file-log",
 ] }
 
 [target.'cfg(target_os = "ios")'.dependencies]

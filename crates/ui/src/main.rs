@@ -12,7 +12,83 @@ fn main() -> eframe::Result<()> {
     if args.iter().any(|a| a == "--render-check") {
         std::process::exit(if render_check::report() { 0 } else { 1 });
     }
+    let log_dir = args.iter().find_map(|a| a.strip_prefix("--log-dir=")).map(std::path::PathBuf::from);
+    if let Some(dir) = log_dir {
+        unsafe {
+            std::env::set_var("BATTERY_LOG_DIR", dir);
+        }
+    }
+    let log_path = battery_control::logging::init();
+    match args.first().map(String::as_str) {
+        Some("log") => {
+            let action = args.get(1).map(|s| s.as_str()).unwrap_or("tail");
+            let lines: usize = args.iter().position(|a| a == "--lines").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(20);
+            match action {
+                "path" => match log_path {
+                    Some(p) => println!("{}", p.display()),
+                    None => {
+                        println!("no file log");
+                        std::process::exit(1);
+                    }
+                },
+                "level" => println!("{}", battery_control::logging::configured_level().to_string().to_ascii_lowercase()),
+                "tail" => {
+                    let Some(path) = log_path else {
+                        println!("no file log");
+                        std::process::exit(1);
+                    };
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    let start = text.lines().count().saturating_sub(lines);
+                    for line in text.lines().skip(start) {
+                        println!("{line}");
+                    }
+                }
+                "export" => {
+                    let Some(dest) = args.get(2) else {
+                        eprintln!("usage: battery-control log export <dest>");
+                        std::process::exit(1);
+                    };
+                    let Some(path) = log_path else {
+                        println!("no file log");
+                        std::process::exit(1);
+                    };
+                    match std::fs::copy(&path, dest) {
+                        Ok(_) => println!("exported {} to {dest}", path.display()),
+                        Err(e) => {
+                            eprintln!("export failed: {e}");
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                other => {
+                    eprintln!("unknown log action {other}; use path, tail, export or level");
+                    std::process::exit(1);
+                }
+            }
+            return Ok(());
+        }
+        Some("scan" | "status" | "set") => {
+            eprintln!("device commands live in the battery CLI; run: battery --help");
+            std::process::exit(1);
+        }
+        _ => {}
+    }
     let demo = args.iter().any(|a| a == "--demo");
+    if let Some(path) = log_path {
+        log::info!(
+            "battery-control {} starting: os={} demo={} log={}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            demo,
+            path.display()
+        );
+    }
+    std::panic::set_hook(Box::new(|info| {
+        log::error!("panic: {info}");
+        if let Some(location) = info.location() {
+            log::error!("at {}:{}", location.file(), location.line());
+        }
+    }));
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1100.0, 780.0])
         .with_min_inner_size([360.0, 520.0])
