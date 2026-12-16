@@ -27,18 +27,22 @@ fn real_dir() -> PathBuf {
         .join("battery_control")
 }
 
-fn listing(dir: &Path) -> Vec<String> {
+fn hashes(dir: &Path) -> Vec<String> {
     let mut out: Vec<String> = std::fs::read_dir(dir)
         .map(|read| {
             read.filter_map(|e| e.ok())
                 .map(|e| {
                     let path = e.path();
                     let body = std::fs::read(&path).unwrap_or_default();
+                    let mut hash = u64::MAX;
+                    for byte in &body {
+                        hash = hash.rotate_left(5) ^ *byte as u64;
+                    }
                     format!(
-                        "{} {} {}",
+                        "{} {} {:016x}",
                         path.file_name().unwrap_or_default().to_string_lossy(),
                         body.len(),
-                        body.iter().fold(0u64, |h, b| h.rotate_left(5) ^ *b as u64)
+                        hash
                     )
                 })
                 .collect()
@@ -66,7 +70,7 @@ fn text(out: &std::process::Output) -> String {
 fn the_cli_reads_and_writes_the_same_store_as_the_app() {
     let dir = sandbox("cli");
     std::fs::create_dir_all(dir.join("home")).unwrap();
-    let real_before = listing(&real_dir());
+    let real_before = hashes(&real_dir());
 
     let set = run(&dir, &["config", "set", "log_level", "debug"]);
     assert!(set.status.success(), "{}", text(&set));
@@ -87,7 +91,7 @@ fn the_cli_reads_and_writes_the_same_store_as_the_app() {
     assert!(message.contains("colour"), "{message} names the key");
     assert!(message.contains("log_level"), "{message} lists the known keys");
 
-    assert_eq!(listing(&real_dir()), real_before, "the real config dir is untouched");
+    assert_eq!(hashes(&real_dir()), real_before, "the real config dir is untouched");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
