@@ -93,7 +93,7 @@ impl Battery for JackeryStation {
         Ok(to_status(data))
     }
 
-    async fn execute(&mut self, cmd: Command) -> Result<()> {
+    async fn execute_impl(&mut self, cmd: Command) -> Result<()> {
         match cmd {
             Command::Toggle { id, on } => {
                 require(self.capabilities(), Capabilities::READ_PORTS)?;

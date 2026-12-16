@@ -26,12 +26,22 @@ pub trait Battery: Send {
     /// Fetch a fresh, normalized status snapshot.
     async fn status(&mut self) -> Result<BatteryStatus>;
 
-    /// Execute a control command.
-    ///
-    /// The default implementation rejects everything with [`Error::Unsupported`];
-    /// controllable backends override this. Implementations should return
-    /// [`Error::Unsupported`] for any individual command they don't handle.
+    /// Execute a control command. Every call is written to the log (the
+    /// safety record): the command, the capability that allowed it, and the
+    /// device's confirming reply or the error. Implementations override
+    /// [`execute_impl`](Self::execute_impl) so the record is kept for all
+    /// backends; the default rejects everything with [`Error::Unsupported`].
+    /// Implementations should return [`Error::Unsupported`] for any
+    /// individual command they don't handle.
     async fn execute(&mut self, cmd: Command) -> Result<()> {
+        let outcome = self.execute_impl(cmd.clone()).await;
+        crate::logging::log_control(&crate::logging::device_id(self.info()), &cmd, &outcome);
+        outcome
+    }
+
+    /// The backend's own handling of a control command (see
+    /// [`execute`](Self::execute) for the logging wrapper around it).
+    async fn execute_impl(&mut self, cmd: Command) -> Result<()> {
         let _ = cmd;
         Err(Error::Unsupported)
     }

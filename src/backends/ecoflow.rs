@@ -64,7 +64,7 @@ impl Battery for EcoflowStation {
         Ok(s)
     }
 
-    async fn execute(&mut self, _cmd: Command) -> Result<()> {
+    async fn execute_impl(&mut self, _cmd: Command) -> Result<()> {
         Err(Error::Unsupported)
     }
 

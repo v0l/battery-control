@@ -50,3 +50,5 @@ pub use types::{
     Setting, SettingKind, SettingOption, SettingValue, StatusUpdate, Switch, SwitchId, UnknownId,
     Unit, TEMP_PREFIX,
 };
+
+pub mod logging;

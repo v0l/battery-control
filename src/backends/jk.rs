@@ -311,7 +311,7 @@ impl Battery for JkBattery {
             .map_err(|e| Error::Transport(e.to_string()))
     }
 
-    async fn execute(&mut self, cmd: Command) -> Result<()> {
+    async fn execute_impl(&mut self, cmd: Command) -> Result<()> {
         match cmd {
             Command::Toggle { id, on } => {
                 let cap = match id.as_str() {
