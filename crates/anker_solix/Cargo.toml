@@ -41,6 +41,9 @@ sha2 = "0.10"
 name = "anker_solix"
 path = "src/lib.rs"
 
+[dev-dependencies]
+toml = "1"
+
 [[bin]]
 name = "anker"
 path = "src/bin/anker/main.rs"

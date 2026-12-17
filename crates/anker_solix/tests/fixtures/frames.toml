@@ -1,0 +1,114 @@
+source = "synthetic from the layout"
+layout = "Packet framing, TLV parameters, command codes and the CBC session cipher as implemented in the crate and credited in its README to flip-dots/SolixBLE (MIT). Gen 2 C1000 control codes 4101 AC, 4102 DC, 4103 display; gen 1 404a AC, 404b DC, 4052 display"
+note = "The session secret here is a fixed test value, not a negotiated one. Every frame is built by an independent encoder in the fixture generator, not captured from a device. The whole BLE session (ECDH handshake, ATT writes) is not replayed: the crate has no transport trait, so only the wire frames are covered"
+secret = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+elapsed_secs = 5
+
+[[control]]
+name = "gen2_ac_on"
+model = "c1000_gen2"
+cmd = "4101"
+on = true
+frame = "ff091a0003000f410104092f6a4f0668ff813697ce3f6611a636"
+
+[[control]]
+name = "gen2_ac_off"
+model = "c1000_gen2"
+cmd = "4101"
+on = false
+frame = "ff091a0003000f410190211345c6da1c2aa11bbfe9e4b2318d6b"
+
+[[control]]
+name = "gen2_dc_on"
+model = "c1000_gen2"
+cmd = "4102"
+on = true
+frame = "ff091a0003000f410204092f6a4f0668ff813697ce3f6611a635"
+
+[[control]]
+name = "gen2_dc_off"
+model = "c1000_gen2"
+cmd = "4102"
+on = false
+frame = "ff091a0003000f410290211345c6da1c2aa11bbfe9e4b2318d68"
+
+[[control]]
+name = "gen1_ac_on"
+model = "gen1"
+cmd = "404a"
+on = true
+frame = "ff091a0003000f404a04092f6a4f0668ff813697ce3f6611a67c"
+
+[[control]]
+name = "gen1_ac_off"
+model = "gen1"
+cmd = "404a"
+on = false
+frame = "ff091a0003000f404a90211345c6da1c2aa11bbfe9e4b2318d21"
+
+[[control]]
+name = "gen1_dc_on"
+model = "gen1"
+cmd = "404b"
+on = true
+frame = "ff091a0003000f404b04092f6a4f0668ff813697ce3f6611a67d"
+
+[[control]]
+name = "gen1_dc_off"
+model = "gen1"
+cmd = "404b"
+on = false
+frame = "ff091a0003000f404b90211345c6da1c2aa11bbfe9e4b2318d20"
+
+[[telemetry]]
+name = "gen2_single_frame"
+model = "c1000_gen2"
+frames = ["ff095b0003010fc42111e76930553408429bc3448852dff8bc04358d2cc4e84f290b1966e16769b9e433b5bfc079e476d1c729597a8a9118a2f473b6d4aea6a0eb7b8ffa7a974ebd65b457756ca2e282d53a638f2c6e4b1e0d30ed"]
+[telemetry.expect]
+temperature_c = 25
+battery_percentage = 80
+battery_health = 100
+max_battery_percentage = 90
+min_battery_percentage = 10
+power_out = 350
+ac_power_in = 0
+ac_status = "output"
+ac_watts = 100
+solar_status = "input"
+solar_watts = 120
+serial_number = "SIM-0000000000001"
+part_number = "A1763"
+
+[[telemetry]]
+name = "gen2_two_fragments"
+model = "c1000_gen2"
+frames = [
+  "ff09330003010fc42112e76930553408429bc3448852dff8bc04358d2cc4e84f290b1966e16769b9e433b5bfc079e476d1c7ef",
+  "ff09330003010fc4212229597a8a9118a2f473b6d4aea6a0eb7b8ffa7a974ebd65b457756ca2e282d53a638f2c6e4b1e0d3066",
+]
+[telemetry.expect]
+temperature_c = 25
+battery_percentage = 80
+battery_health = 100
+max_battery_percentage = 90
+min_battery_percentage = 10
+power_out = 350
+ac_power_in = 0
+ac_status = "output"
+ac_watts = 100
+solar_status = "input"
+solar_watts = 120
+serial_number = "SIM-0000000000001"
+part_number = "A1763"
+
+[[telemetry]]
+name = "gen1_single_frame"
+model = "gen1"
+frames = ["ff093b0003010fc402116f8457bc3477d3deab39a781711ef2be3bcdb43eea069d40c2854e5a6972a3002fc77bc34c78dd2b5b22b7ef82f2abe2e2"]
+[telemetry.expect]
+battery_percentage = 85
+power_in = 120
+power_out = 100
+ac_status = "output"
+ac_watts = 100
+temperature_c = 22

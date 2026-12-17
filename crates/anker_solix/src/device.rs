@@ -2,7 +2,7 @@
 //! negotiation handshake, encrypted command transmission and telemetry receive.
 
 use crate::crypto::{
-    decrypt, derive_shared_secret, encrypt, gcm_decrypt_noverify, gcm_decrypt_noverify_nonce, gcm_encrypt, gcm_encrypt_nonce, SECURE_KEY,
+    decrypt, derive_shared_secret, gcm_decrypt_noverify, gcm_decrypt_noverify_nonce, gcm_encrypt, gcm_encrypt_nonce, SECURE_KEY,
 };
 use crate::error::{AnkerError, Result};
 use crate::model::{Model, Telemetry};
@@ -348,15 +348,7 @@ impl Device {
 
     fn build_command_packet(&self, cmd: [u8; 2], payload: &[u8]) -> Vec<u8> {
         let elapsed = self.negotiated_at.elapsed().as_secs() as u32;
-        let timestamp = BASE_TIMESTAMP_LE.wrapping_add(elapsed);
-
-        let mut full = Vec::with_capacity(payload.len() + 7);
-        full.extend_from_slice(payload);
-        full.extend_from_slice(&[0xfe, 0x05, 0x03]);
-        full.extend_from_slice(&timestamp.to_le_bytes());
-
-        let ciphertext = encrypt(&self.shared_secret, &full);
-        build_packet(PATTERN_ENCRYPTED_TX, cmd, &ciphertext)
+        crate::protocol::encrypted_command_packet(&self.shared_secret, elapsed, cmd, payload)
     }
 
     /// Read the next framed packet from the notification stream (any pattern).

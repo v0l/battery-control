@@ -78,6 +78,22 @@ pub fn build_packet(pattern: [u8; 3], cmd: [u8; 2], payload: &[u8]) -> Vec<u8> {
     pkt
 }
 
+/// Build an outbound encrypted command packet `elapsed_secs` after negotiation.
+pub fn encrypted_command_packet(
+    secret: &[u8; 32],
+    elapsed_secs: u32,
+    cmd: [u8; 2],
+    payload: &[u8],
+) -> Vec<u8> {
+    let timestamp = BASE_TIMESTAMP_LE.wrapping_add(elapsed_secs);
+    let mut full = Vec::with_capacity(payload.len() + 7);
+    full.extend_from_slice(payload);
+    full.extend_from_slice(&[0xfe, 0x05, 0x03]);
+    full.extend_from_slice(&timestamp.to_le_bytes());
+    let ciphertext = crate::crypto::encrypt(secret, &full);
+    build_packet(PATTERN_ENCRYPTED_TX, cmd, &ciphertext)
+}
+
 /// Validate framing and split a received packet into its sections.
 pub fn split_packet(packet: &[u8]) -> Result<Packet> {
     if packet.len() < 8 {
