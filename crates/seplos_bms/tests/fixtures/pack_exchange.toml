@@ -1,0 +1,26 @@
+source = "documented example"
+layout = "marcelrv/seplosBMSv3 README (CC BY-NC 4.0, only the wire layout and register numbers are used): PIA 0x1000 x18 and PIB 0x1100 x26 read with function 0x04 at Modbus address 0"
+note = "Register values are the BMS16S200A read_input_registers example in that README. The Modbus framing and CRC-16/MODBUS are added here, so the frames are not a byte capture"
+
+[pia]
+request = "0004100000127516"
+response = "000424147405150ed876c00040007d03e800020cc80b150ccb0cc40b1d0b0f000000b400b403e831d1"
+
+[pia.expect]
+voltage = 52.36
+current = 13.01
+remaining_ah = 38.0
+total_ah = 304.0
+soc = 12.5
+soh = 100.0
+cycles = 2
+
+[pib]
+request = "00041100001a752c"
+response = "0004340cc90cc90cc40cc80cca0cca0ccb0ccb0cca0cc90cc90cc60cc70cc70cc60cc80b1a0b110b0f0b1d0aab0aab0aab0aab0b110b0d71fd"
+
+[pib.expect]
+cells = [3.273, 3.273, 3.268, 3.272, 3.274, 3.274, 3.275, 3.275, 3.274, 3.273, 3.273, 3.270, 3.271, 3.271, 3.270, 3.272]
+cell_temps = [11.05, 10.15, 9.95, 11.35]
+ambient_temp = 10.15
+power_temp = 9.75

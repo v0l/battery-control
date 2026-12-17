@@ -3365,11 +3365,14 @@ dependencies = [
  "async-trait",
  "clap",
  "env_logger",
+ "hex",
  "log",
  "modbus_lite",
+ "serde",
  "thiserror 2.0.20",
  "tokio",
  "tokio-serial",
+ "toml",
 ]
 
 [[package]]
@@ -3938,11 +3941,14 @@ dependencies = [
  "async-trait",
  "clap",
  "env_logger",
+ "hex",
  "log",
  "modbus_lite",
+ "serde",
  "thiserror 2.0.20",
  "tokio",
  "tokio-serial",
+ "toml",
 ]
 
 [[package]]

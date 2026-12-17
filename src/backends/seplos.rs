@@ -37,6 +37,18 @@ impl SeplosBattery {
     }
 }
 
+impl SeplosBattery {
+    pub async fn from_transport(
+        transport: Box<dyn seplos_bms::transport::Transport>,
+        address: u8,
+    ) -> Result<Self> {
+        let bms = SeplosBms::with_transport(transport, address)
+            .await
+            .map_err(|e| Error::Transport(e.to_string()))?;
+        Ok(Self::wrap(bms))
+    }
+}
+
 fn to_status(d: &SeplosData) -> BatteryStatus {
     let mut s = BatteryStatus::default();
     s.set(Reading::Soc, Some(d.soc as f64))
