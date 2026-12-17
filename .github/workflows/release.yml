@@ -218,3 +218,12 @@ jobs:
           debs: dist/*.deb
           user: ${{ secrets.APT_API_USER }}
           password: ${{ secrets.APT_API_PASSWORD }}
+
+      - uses: v0l/aur-publish@v1
+        if: ${{ !contains(github.ref_name, '-rc') }}
+        with:
+          package: battery-control-bin
+          template: packaging/aur/PKGBUILD.in
+          x86_64-url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/battery-control-x86_64-unknown-linux-gnu.tar.gz
+          aarch64-url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/battery-control-aarch64-unknown-linux-gnu.tar.gz
+          ssh-key: ${{ secrets.AUR_SSH_KEY }}
