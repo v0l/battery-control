@@ -158,6 +158,16 @@ pub struct Port {
     pub watts: Option<i64>,
 }
 
+impl Port {
+    pub fn is_on(&self) -> Option<bool> {
+        match self.status {
+            PortStatus::Unknown => None,
+            PortStatus::Off => Some(false),
+            PortStatus::Output | PortStatus::Input => Some(true),
+        }
+    }
+}
+
 /// Decoded snapshot of a power station's state. Fields are `Option` because not
 /// every model / packet populates every value.
 #[derive(Debug, Clone, Default, Serialize)]

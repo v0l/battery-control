@@ -59,13 +59,15 @@ fn bytes(s: &str) -> Vec<u8> {
     hex::decode(s).unwrap()
 }
 
+type Writes = Arc<Mutex<Vec<Vec<u8>>>>;
+
 struct Fake {
     replies: VecDeque<Vec<u8>>,
-    writes: Arc<Mutex<Vec<Vec<u8>>>>,
+    writes: Writes,
     pending: VecDeque<Vec<u8>>,
 }
 
-fn fake(replies: Vec<Vec<u8>>) -> (Box<dyn Transport>, Arc<Mutex<Vec<Vec<u8>>>>) {
+fn fake(replies: Vec<Vec<u8>>) -> (Box<dyn Transport>, Writes) {
     let writes = Arc::new(Mutex::new(Vec::new()));
     let t = Fake { replies: replies.into(), writes: writes.clone(), pending: VecDeque::new() };
     (Box::new(t), writes)

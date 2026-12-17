@@ -21,10 +21,12 @@
 pub mod crypto;
 pub mod device;
 pub mod error;
+pub mod link;
 pub mod model;
 pub mod opcode;
 pub mod protocol;
 
 pub use device::{scan, Device, Discovered};
 pub use error::{AnkerError, Result};
+pub use link::Link;
 pub use model::{Brightness, Model, Port, PortStatus, Telemetry};

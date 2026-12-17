@@ -7,10 +7,9 @@ use crate::crypto::{
 use crate::error::{AnkerError, Result};
 use crate::model::{Model, Telemetry};
 use crate::protocol::*;
-use btleplug::api::{Central, Manager as _, Peripheral as _, ScanFilter, WriteType};
+use crate::link::{BleLink, Link};
+use btleplug::api::{Central, Manager as _, Peripheral as _, ScanFilter};
 use btleplug::platform::{Adapter, Manager, Peripheral};
-use futures_util::{Stream, StreamExt};
-use std::pin::Pin;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -30,13 +29,11 @@ pub struct Discovered {
     peripheral: Peripheral,
 }
 
-type NotifStream = Pin<Box<dyn Stream<Item = btleplug::api::ValueNotification> + Send>>;
+pub const TELEMETRY_WAIT: Duration = Duration::from_secs(12);
 
 /// A negotiated session with a power station.
 pub struct Device {
-    peripheral: Peripheral,
-    cmd_char: btleplug::api::Characteristic,
-    notifications: NotifStream,
+    link: Box<dyn Link>,
     model: Model,
     name: String,
     shared_secret: [u8; 32],
@@ -128,6 +125,31 @@ impl Discovered {
 }
 
 impl Device {
+    pub fn from_link(
+        link: Box<dyn Link>,
+        name: impl Into<String>,
+        model: Model,
+        shared_secret: [u8; 32],
+    ) -> Device {
+        Device {
+            link,
+            model,
+            name: name.into(),
+            shared_secret,
+            negotiated_at: Instant::now(),
+            fragmenter: Fragmenter::new(),
+            last_params: Params::new(),
+            secure_key: None,
+            secure_nonce: crate::crypto::SECURE_NONCE,
+        }
+    }
+
+    pub fn with_secure_session(mut self, key: [u8; 16], nonce: [u8; 12]) -> Device {
+        self.secure_key = Some(key);
+        self.secure_nonce = nonce;
+        self
+    }
+
     pub fn model(&self) -> Model {
         self.model
     }
@@ -209,9 +231,7 @@ impl Device {
         let notifications = peripheral.notifications().await?;
 
         let dev = Device {
-            peripheral,
-            cmd_char,
-            notifications,
+            link: Box::new(BleLink { peripheral, cmd_char, notifications }),
             model,
             name,
             shared_secret: [0u8; 32],
@@ -229,10 +249,7 @@ impl Device {
     // Device` rather than `&Device`; the latter would require `Device: Sync`,
     // which fails because the boxed notification stream is `Send` but not `Sync`.
     async fn write_raw(&mut self, bytes: &[u8]) -> Result<()> {
-        self.peripheral
-            .write(&self.cmd_char, bytes, WriteType::WithResponse)
-            .await?;
-        Ok(())
+        self.link.write(bytes, true).await
     }
 
     /// Fire-and-forget write (no ATT response wait). Used for control commands:
@@ -240,10 +257,7 @@ impl Device {
     /// writes, so a with-response write blocks forever. The command's effect is
     /// confirmed out-of-band via the telemetry stream instead.
     async fn write_raw_no_ack(&mut self, bytes: &[u8]) -> Result<()> {
-        self.peripheral
-            .write(&self.cmd_char, bytes, WriteType::WithoutResponse)
-            .await?;
-        Ok(())
+        self.link.write(bytes, false).await
     }
 
     /// Run the fixed ECDH handshake until an encrypted session is established.
@@ -260,7 +274,7 @@ impl Device {
             }
             let notif = match tokio::time::timeout(
                 Duration::from_secs(15),
-                self.notifications.next(),
+                self.link.next_notification(),
             )
             .await
             {
@@ -269,7 +283,7 @@ impl Device {
                 Err(_) => return Err(AnkerError::NegotiationTimeout),
             };
 
-            let packet = match split_packet(&notif.value) {
+            let packet = match split_packet(&notif) {
                 Ok(p) => p,
                 Err(e) => {
                     log::debug!("ignoring malformed packet during negotiation: {e}");
@@ -359,11 +373,11 @@ impl Device {
             if remaining.is_zero() {
                 return Err(AnkerError::ResponseTimeout);
             }
-            let notif = match tokio::time::timeout(remaining, self.notifications.next()).await {
+            let notif = match tokio::time::timeout(remaining, self.link.next_notification()).await {
                 Ok(Some(n)) => n,
                 _ => return Err(AnkerError::ResponseTimeout),
             };
-            match split_packet(&notif.value) {
+            match split_packet(&notif) {
                 Ok(p) => return Ok(p),
                 Err(e) => {
                     log::debug!("ignoring malformed packet: {e}");
@@ -541,7 +555,8 @@ impl Device {
     pub async fn set_soc_limits(&mut self, max: u8, min: u8) -> Result<()> {
         self.set_setting([0x41, 0x03], 0xaa, max).await?;
         self.set_setting([0x41, 0x03], 0xab, min).await?;
-        Ok(())
+        self.confirm("soc_limit_max", max as i64, |t| t.max_battery_percentage).await?;
+        self.confirm("soc_limit_min", min as i64, |t| t.min_battery_percentage).await
     }
 
     /// Write a single gen-2 setting: `a1 01 21 <field-id> 02 01 <value>` on the
@@ -568,47 +583,56 @@ impl Device {
 
     /// Device standby / auto-shutdown timeout in minutes (`4103`/`0xa6`).
     pub async fn set_standby_timeout(&mut self, minutes: u16) -> Result<()> {
-        self.set_setting16([0x41, 0x03], 0xa6, minutes).await
+        self.set_setting16([0x41, 0x03], 0xa6, minutes).await?;
+        self.confirm("standby_timeout", minutes as i64, |t| t.standby_timeout_min).await
     }
 
     /// Screen (LCD) timeout in minutes (`4103`/`0xa4`).
     pub async fn set_screen_timeout(&mut self, minutes: u16) -> Result<()> {
-        self.set_setting16([0x41, 0x03], 0xa4, minutes).await
+        self.set_setting16([0x41, 0x03], 0xa4, minutes).await?;
+        self.confirm("screen_timeout", minutes as i64, |t| t.screen_timeout_min).await
     }
 
     /// AC charge (recharge) power limit in watts (`4101`/`0xa4`).
     pub async fn set_ac_charge_power(&mut self, watts: u16) -> Result<()> {
-        self.set_setting16([0x41, 0x01], 0xa4, watts).await
+        self.set_setting16([0x41, 0x01], 0xa4, watts).await?;
+        self.confirm("ac_charge_power", watts as i64, |t| t.ac_charge_power_w).await
     }
 
     /// LCD backlight brightness level (opcode `4103`, field `0xa3`).
     pub async fn set_brightness(&mut self, level: u8) -> Result<()> {
-        self.set_setting([0x41, 0x03], 0xa3, level).await
+        self.set_setting([0x41, 0x03], 0xa3, level).await?;
+        self.confirm("display_brightness", level as i64, |t| t.display_brightness).await
     }
 
     /// Output-port memory (remember on/off across power cycles); `4103`/`0xa8`.
     pub async fn set_port_memory(&mut self, on: bool) -> Result<()> {
-        self.set_setting([0x41, 0x03], 0xa8, on as u8).await
+        self.set_setting([0x41, 0x03], 0xa8, on as u8).await?;
+        self.confirm("port_memory", on, |t| t.port_memory).await
     }
 
     /// AC output frequency in Hz (50 or 60); opcode `4101`, field `0xa5`.
     pub async fn set_ac_frequency(&mut self, hz: u8) -> Result<()> {
-        self.set_setting([0x41, 0x01], 0xa5, hz).await
+        self.set_setting([0x41, 0x01], 0xa5, hz).await?;
+        self.confirm("ac_frequency", hz as i64, |t| t.ac_frequency_hz).await
     }
 
     /// Smart AC output mode on/off; opcode `4101`, field `0xa6`.
     pub async fn set_smart_ac(&mut self, on: bool) -> Result<()> {
-        self.set_setting([0x41, 0x01], 0xa6, on as u8).await
+        self.set_setting([0x41, 0x01], 0xa6, on as u8).await?;
+        self.confirm("smart_ac", on, |t| t.smart_ac).await
     }
 
     /// Car-charger energy-saving mode on/off; opcode `4102`, field `0xa4`.
     pub async fn set_car_saving(&mut self, on: bool) -> Result<()> {
-        self.set_setting([0x41, 0x02], 0xa4, on as u8).await
+        self.set_setting([0x41, 0x02], 0xa4, on as u8).await?;
+        self.confirm("car_saving", on, |t| t.car_saving).await
     }
 
     /// Clock screensaver on/off; opcode `4091`, field `0xa2`.
     pub async fn set_screensaver(&mut self, on: bool) -> Result<()> {
-        self.set_setting([0x40, 0x91], 0xa2, on as u8).await
+        self.set_setting([0x40, 0x91], 0xa2, on as u8).await?;
+        self.confirm("screensaver", on, |t| t.screensaver).await
     }
 
     /// Send a **session-key GCM** frame on the *negotiation* channel (pattern
@@ -680,11 +704,11 @@ impl Device {
                 return Err(AnkerError::ResponseTimeout);
             }
             let notif =
-                match tokio::time::timeout(remaining, self.notifications.next()).await {
+                match tokio::time::timeout(remaining, self.link.next_notification()).await {
                     Ok(Some(n)) => n,
                     _ => return Err(AnkerError::ResponseTimeout),
                 };
-            if let Some(t) = self.process_session_packet(&notif.value)? {
+            if let Some(t) = self.process_session_packet(&notif)? {
                 return Ok(t);
             }
         }
@@ -756,14 +780,56 @@ impl Device {
 
     /// Turn the AC output on or off.
     pub async fn set_ac(&mut self, on: bool) -> Result<()> {
-        self.send_command_no_ack(self.model.cmd_ac_output(), crate::model::on_off_payload(on))
-            .await
+        let cmd = self.model.cmd_ac_output();
+        if self.is_secure() {
+            self.set_setting(cmd, 0xa2, on as u8).await?;
+        } else {
+            self.send_command_no_ack(cmd, crate::model::on_off_payload(on)).await?;
+        }
+        self.confirm("ac", on, |t| t.ac.is_on()).await
+    }
+
+    async fn confirm<T: PartialEq + std::fmt::Debug>(
+        &mut self,
+        name: &str,
+        wanted: T,
+        read: impl Fn(&Telemetry) -> Option<T>,
+    ) -> Result<()> {
+        let deadline = Instant::now() + TELEMETRY_WAIT;
+        let mut mismatch = None;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let telemetry = match self.next_telemetry(remaining).await {
+                Ok(t) => t,
+                Err(AnkerError::ResponseTimeout) => {
+                    return Err(match mismatch {
+                        Some(found) => AnkerError::NotConfirmed {
+                            wanted: format!("{name}={wanted:?}"),
+                            found: format!("{name}={found:?}"),
+                        },
+                        None => AnkerError::ResponseTimeout,
+                    });
+                }
+                Err(e) => return Err(e),
+            };
+            if let Some(found) = read(&telemetry) {
+                if found == wanted {
+                    return Ok(());
+                }
+                mismatch = Some(found);
+            }
+        }
     }
 
     /// Turn the DC (12 V) output on or off.
     pub async fn set_dc(&mut self, on: bool) -> Result<()> {
-        self.send_command_no_ack(self.model.cmd_dc_output(), crate::model::on_off_payload(on))
-            .await
+        let cmd = self.model.cmd_dc_output();
+        if self.is_secure() {
+            self.set_setting(cmd, 0xa2, on as u8).await?;
+        } else {
+            self.send_command_no_ack(cmd, crate::model::on_off_payload(on)).await?;
+        }
+        self.confirm("dc", on, |t| t.dc.is_on()).await
     }
 
     /// (Re)send the telemetry subscribe (`4100`). On the secure channel the
@@ -813,7 +879,6 @@ impl Device {
 
     /// Disconnect from the device.
     pub async fn disconnect(&mut self) -> Result<()> {
-        self.peripheral.disconnect().await?;
-        Ok(())
+        self.link.disconnect().await
     }
 }

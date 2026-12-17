@@ -56,7 +56,9 @@ struct Fake {
     writes: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
-fn fake(script: Vec<(Vec<u8>, Vec<u8>)>) -> (Box<dyn Transport>, Arc<Mutex<Vec<Vec<u8>>>>) {
+type Writes = Arc<Mutex<Vec<Vec<u8>>>>;
+
+fn fake(script: Vec<(Vec<u8>, Vec<u8>)>) -> (Box<dyn Transport>, Writes) {
     let writes = Arc::new(Mutex::new(Vec::new()));
     let t = Fake { script: script.into(), pending: VecDeque::new(), writes: writes.clone() };
     (Box::new(t), writes)

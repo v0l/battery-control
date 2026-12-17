@@ -15,7 +15,7 @@ use.
 
 | Feature | Backend | Class | Transport | Read | Control | Tested against |
 |---------|---------|-------|-----------|------|---------|-----------------|
-| `anker` *(default)* | [`anker_solix`] Anker SOLIX | power station | BLE | SOC, ports, temp | AC/DC ports | synthetic |
+| `anker` *(default)* | [`anker_solix`] Anker SOLIX | power station | BLE | SOC, ports, temp | AC/DC ports and settings (confirmed by read back) | synthetic |
 | `jk` | [`jk_bms`] JK BMS | cell BMS | serial + BLE (async) | cells, temp, alarms | MOSFETs, settings (MOSFET and balancer switches confirmed by read back) | synthetic |
 | `jbd` | [`jbd_bms`] JBD / Xiaoxiang / Overkill | cell BMS | serial + BLE | cells, temp, alarms | charge/discharge MOSFETs (confirmed by read back) | documented example (basic info), synthetic (cells, control) |
 | `sok` | [`sok_bms`] SOK / ABC-BMS | cell BMS | BLE (EE + Modbus) | cells, temps, SOC, capacity | — (read-only) | synthetic |
@@ -25,7 +25,7 @@ use.
 | `bluetti` | [`bluetti`] Bluetti (AC/EB/EP) | power station | BLE (local, Modbus) | SOC, in/out power, ports, cells | AC/DC output (confirmed by read back) | synthetic |
 | `jackery` | [`jackery`] Jackery Explorer | power station | BLE (local, RC4) | SOC, in/out power, temp, ports | AC/DC/USB/car (confirmed by read back) | synthetic |
 | `ecoflow` | [`ecoflow`] EcoFlow HD31/Y711 | power station | BLE (local, encrypted) | SOC (experimental) | — | synthetic |
-| `daly` | [`dalybms`] Daly BMS | cell BMS | serial (async) | SOC, MOSFET, capacity | MOSFETs, SOC | none here (external crate) |
+| `daly` | [`dalybms`] Daly BMS | cell BMS | serial (async) | SOC, MOSFET, capacity | MOSFETs, SOC (confirmed by read back) | fake link here (external crate) |
 | `victron` | [`victron_ble`] Victron | monitor | BLE broadcast | SOC, V/I, temp, alarms | — (read-only) | none here (external crate) |
 | `vedirect` | [`vedirect`] Victron VE.Direct | monitor | serial (BMV/SmartShunt) | V/I, SOC, TTG | — (read-only) | none here (external crate) |
 | `pylontech-can` *(default)* | native Pylontech CAN | rack (EG4/SOK/…) | CAN frames | SOC, V/I/T, limits, alarms | — (read-only) | synthetic (unit tests only) |

@@ -20,6 +20,9 @@ pub enum AnkerError {
     #[error("timed out waiting for response")]
     ResponseTimeout,
 
+    #[error("not confirmed: wanted {wanted}, device reports {found}")]
+    NotConfirmed { wanted: String, found: String },
+
     #[error("malformed packet: {0}")]
     BadPacket(String),
 

@@ -46,7 +46,7 @@ fn a_seed_file_is_read_once_into_an_empty_store() {
     assert_eq!(store.get("last").as_deref(), Some("ble:AA:BB"));
     assert_eq!(store.get("log_dir"), None);
 
-    store.set("log_level", "warn");
+    store.set("log_level", "warn").unwrap();
     assert_eq!(store.get("log_level").as_deref(), Some("warn"));
     store.flush();
 
@@ -62,8 +62,8 @@ fn a_runtime_change_goes_to_the_store_and_never_to_the_seed_file() {
     std::fs::write(&seed, "log_level=info\n").unwrap();
     let before = std::fs::read_to_string(&seed).unwrap();
     let mut store = FileSettings::in_dir(&dir);
-    store.set("log_level", "error");
-    store.set("probe_serial", "true");
+    store.set("log_level", "error").unwrap();
+    store.set("probe_serial", "true").unwrap();
     store.flush();
     assert_eq!(std::fs::read_to_string(&seed).unwrap(), before, "the seed file is left alone");
     assert_eq!(store.get("log_level").as_deref(), Some("error"));
@@ -75,8 +75,8 @@ fn a_runtime_change_goes_to_the_store_and_never_to_the_seed_file() {
 fn a_change_survives_a_restart_of_the_app() {
     let dir = sandbox("restart");
     let mut first = FileSettings::in_dir(&dir);
-    first.set("log_level", "trace");
-    first.set("last", "demo:station");
+    first.set("log_level", "trace").unwrap();
+    first.set("last", "demo:station").unwrap();
     first.flush();
     drop(first);
 
@@ -101,8 +101,8 @@ fn an_unknown_key_is_an_error_on_both_sides() {
 fn export_then_import_round_trips_the_store() {
     let dir = sandbox("export");
     let mut store = FileSettings::in_dir(&dir);
-    store.set("log_level", "debug");
-    store.set("log_keep", "3");
+    store.set("log_level", "debug").unwrap();
+    store.set("log_keep", "3").unwrap();
     store.flush();
     let out = dir.join("settings.toml");
     store.export(&out).unwrap();
@@ -150,7 +150,7 @@ fn the_home_directory_is_never_touched_by_the_store() {
     let home = dir.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let mut store = FileSettings::in_dir(&dir.join("state"));
-    store.set("log_level", "warn");
+    store.set("log_level", "warn").unwrap();
     store.flush();
     assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0, "the store writes only its own dir");
     let _ = std::fs::remove_dir_all(&dir);

@@ -39,13 +39,17 @@ fn fixture() -> Fixture {
     toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
+type ScriptStep = (Vec<u8>, Vec<Vec<u8>>);
+
 struct Fake {
-    script: VecDeque<(Vec<u8>, Vec<Vec<u8>>)>,
+    script: VecDeque<ScriptStep>,
     pending: VecDeque<Vec<u8>>,
     writes: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
-fn fake(script: Vec<(Vec<u8>, Vec<Vec<u8>>)>) -> (Box<dyn Transport>, Arc<Mutex<Vec<Vec<u8>>>>) {
+type Writes = Arc<Mutex<Vec<Vec<u8>>>>;
+
+fn fake(script: Vec<ScriptStep>) -> (Box<dyn Transport>, Writes) {
     let writes = Arc::new(Mutex::new(Vec::new()));
     let t = Fake { script: script.into(), pending: VecDeque::new(), writes: writes.clone() };
     (Box::new(t), writes)

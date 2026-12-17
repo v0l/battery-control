@@ -40,13 +40,15 @@ fn bytes(s: &str) -> Vec<u8> {
     hex::decode(s).unwrap()
 }
 
+type Writes = Arc<Mutex<Vec<Vec<u8>>>>;
+
 struct Fake {
     script: VecDeque<(Vec<u8>, Vec<u8>)>,
     pending: VecDeque<Vec<u8>>,
-    writes: Arc<Mutex<Vec<Vec<u8>>>>,
+    writes: Writes,
 }
 
-fn fake(script: Vec<(Vec<u8>, Vec<u8>)>) -> (Box<dyn Transport>, Arc<Mutex<Vec<Vec<u8>>>>) {
+fn fake(script: Vec<(Vec<u8>, Vec<u8>)>) -> (Box<dyn Transport>, Writes) {
     let writes = Arc::new(Mutex::new(Vec::new()));
     let t = Fake { script: script.into(), pending: VecDeque::new(), writes: writes.clone() };
     (Box::new(t), writes)
@@ -112,10 +114,12 @@ fn fixture_requests_are_the_documented_read_frames() {
 fn fixture_sections_decode_to_the_expected_fields() {
     let f = fixture();
     let body = |i: usize| bytes(&f.section[i].response);
-    let mut d = RenogyData::default();
-    d.cells = protocol::parse_cells(modbus_lite::verify(&body(0)).unwrap());
-    d.temps = protocol::parse_temps(modbus_lite::verify(&body(1)).unwrap());
     let (current, voltage, remaining, capacity) = protocol::parse_info(modbus_lite::verify(&body(2)).unwrap());
+    let mut d = RenogyData {
+        cells: protocol::parse_cells(modbus_lite::verify(&body(0)).unwrap()),
+        temps: protocol::parse_temps(modbus_lite::verify(&body(1)).unwrap()),
+        ..Default::default()
+    };
     d.current = current;
     d.voltage = voltage;
     d.remaining_ah = remaining;

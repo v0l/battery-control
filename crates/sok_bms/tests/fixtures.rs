@@ -63,17 +63,17 @@ fn bytes(s: &str) -> Vec<u8> {
     hex::decode(s).unwrap()
 }
 
+type ScriptStep = (Vec<u8>, Vec<Vec<u8>>);
+type Writes = Arc<Mutex<Vec<Vec<u8>>>>;
+
 struct Fake {
     variant: Variant,
-    script: VecDeque<(Vec<u8>, Vec<Vec<u8>>)>,
+    script: VecDeque<ScriptStep>,
     pending: VecDeque<Vec<u8>>,
-    writes: Arc<Mutex<Vec<Vec<u8>>>>,
+    writes: Writes,
 }
 
-fn fake(
-    variant: Variant,
-    script: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
-) -> (Box<dyn Transport>, Arc<Mutex<Vec<Vec<u8>>>>) {
+fn fake(variant: Variant, script: Vec<ScriptStep>) -> (Box<dyn Transport>, Writes) {
     let writes = Arc::new(Mutex::new(Vec::new()));
     let t = Fake { variant, script: script.into(), pending: VecDeque::new(), writes: writes.clone() };
     (Box::new(t), writes)

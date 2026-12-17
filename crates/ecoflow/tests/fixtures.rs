@@ -52,17 +52,19 @@ fn keypair(f: &Fixture) -> KeyPair {
     KeyPair::from_private(BigUint::from(f.client_private))
 }
 
+type Writes = Arc<Mutex<Vec<Vec<u8>>>>;
+
 struct Fake {
     script: VecDeque<(Vec<u8>, Vec<u8>)>,
     tail: VecDeque<Vec<u8>>,
     pending: VecDeque<Vec<u8>>,
-    writes: Arc<Mutex<Vec<Vec<u8>>>>,
+    writes: Writes,
 }
 
 fn fake(
     script: Vec<(Vec<u8>, Vec<u8>)>,
     tail: Vec<Vec<u8>>,
-) -> (Box<dyn Transport>, Arc<Mutex<Vec<Vec<u8>>>>) {
+) -> (Box<dyn Transport>, Writes) {
     let writes = Arc::new(Mutex::new(Vec::new()));
     let t = Fake { script: script.into(), tail: tail.into(), pending: VecDeque::new(), writes: writes.clone() };
     (Box::new(t), writes)

@@ -58,7 +58,7 @@ pub struct Store {
 }
 
 struct Inner {
-    store: Box<dyn Settings>,
+    store: Box<dyn Settings + Send>,
     saved: Prefs,
     dirty: bool,
 }
@@ -72,7 +72,7 @@ impl Store {
         Self::in_dir(&state_dir())
     }
 
-    fn with(store: Box<dyn Settings>) -> Self {
+    fn with(store: Box<dyn Settings + Send>) -> Self {
         let saved = Prefs::from(store.as_ref());
         Self {
             inner: Arc::new(Mutex::new(Inner {

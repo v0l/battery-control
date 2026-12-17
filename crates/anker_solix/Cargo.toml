@@ -25,6 +25,7 @@ serde_json = "1.0"
 btleplug = "0.12"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 futures-util = "0.3"
+async-trait = "0.1"
 uuid = "1"
 
 # crypto: ECDH (secp256r1) + AES-128-CBC
@@ -43,6 +44,7 @@ path = "src/lib.rs"
 
 [dev-dependencies]
 toml = "1"
+tokio = { version = "1", features = ["rt", "macros"] }
 
 [[bin]]
 name = "anker"

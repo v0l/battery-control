@@ -182,6 +182,11 @@ path = "tests/backend_jackery.rs"
 required-features = ["jackery"]
 
 [[test]]
+name = "backend_daly"
+path = "tests/backend_daly.rs"
+required-features = ["daly"]
+
+[[test]]
 name = "backend_jbd"
 path = "tests/backend_jbd.rs"
 required-features = ["jbd-ble"]

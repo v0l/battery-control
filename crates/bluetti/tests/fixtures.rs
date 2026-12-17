@@ -59,13 +59,15 @@ fn bytes(s: &str) -> Vec<u8> {
     hex::decode(s).unwrap()
 }
 
+type Writes = Arc<Mutex<Vec<Vec<u8>>>>;
+
 struct Fake {
     script: VecDeque<(Vec<u8>, Vec<u8>)>,
     pending: VecDeque<Vec<u8>>,
-    writes: Arc<Mutex<Vec<Vec<u8>>>>,
+    writes: Writes,
 }
 
-fn fake(script: Vec<(Vec<u8>, Vec<u8>)>) -> (Box<dyn Transport>, Arc<Mutex<Vec<Vec<u8>>>>) {
+fn fake(script: Vec<(Vec<u8>, Vec<u8>)>) -> (Box<dyn Transport>, Writes) {
     let writes = Arc::new(Mutex::new(Vec::new()));
     let t = Fake { script: script.into(), pending: VecDeque::new(), writes: writes.clone() };
     (Box::new(t), writes)
@@ -259,7 +261,7 @@ fn short_wrong_function_and_wrong_crc_frames_do_not_verify() {
     let core = bytes(&f.read_core.response);
     for len in 0..core.len() {
         let r = std::panic::catch_unwind(|| modbus_lite::verify(&core[..len]).is_ok());
-        assert_eq!(r.unwrap(), false, "truncated to {len}");
+        assert!(!r.unwrap(), "truncated to {len}");
     }
     let mut wrong_function = core.clone();
     wrong_function[1] = 0x10;

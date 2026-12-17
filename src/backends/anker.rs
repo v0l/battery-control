@@ -158,7 +158,7 @@ impl AnkerBattery {
             }
         };
         self.settle_after_write().await;
-        res.map_err(|e| Error::Transport(e.to_string()))
+        res.map_err(from_anker)
     }
 
     /// After a secure settings write the C1000 briefly pauses and can drop its
@@ -167,6 +167,15 @@ impl AnkerBattery {
     /// subsequent writes) keep flowing.
     async fn settle_after_write(&mut self) {
         self.resubscribe = 3;
+    }
+}
+
+fn from_anker(e: anker_solix::AnkerError) -> Error {
+    match e {
+        anker_solix::AnkerError::NotConfirmed { wanted, found } => {
+            Error::NotConfirmed { wanted, found }
+        }
+        other => Error::Transport(other.to_string()),
     }
 }
 
@@ -389,13 +398,11 @@ impl Battery for AnkerBattery {
                 match id.as_str() {
                     "ac" | "dc" if self.is_gen2() => {
                         self.ensure_authed().await?;
-                        let model = self.device.model();
-                        let opcode = if id == "ac" {
-                            model.cmd_ac_output()
+                        let r = if id == "ac" {
+                            self.device.set_ac(on).await
                         } else {
-                            model.cmd_dc_output()
+                            self.device.set_dc(on).await
                         };
-                        let r = self.device.set_setting(opcode, 0xa2, on as u8).await;
                         self.settle_after_write().await;
                         r
                     }
@@ -426,7 +433,7 @@ impl Battery for AnkerBattery {
                         )))
                     }
                 }
-                .map_err(|e| Error::Transport(e.to_string()))
+                .map_err(from_anker)
             }
             Command::Set { id, value } if id == "light" => {
                 let b = Brightness::parse(&value)
@@ -434,7 +441,7 @@ impl Battery for AnkerBattery {
                 self.device
                     .set_light(b)
                     .await
-                    .map_err(|e| Error::Transport(e.to_string()))
+                    .map_err(from_anker)
             }
             Command::Set { id, value } => self.set_value(&id, &value).await,
         }
