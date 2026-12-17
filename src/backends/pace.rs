@@ -36,6 +36,18 @@ impl PaceBattery {
     }
 }
 
+impl PaceBattery {
+    pub async fn from_transport(
+        transport: Box<dyn pace_bms::transport::Transport>,
+        address: u8,
+    ) -> Result<Self> {
+        let bms = PaceBms::with_transport(transport, address)
+            .await
+            .map_err(|e| Error::Transport(e.to_string()))?;
+        Ok(Self::wrap(bms))
+    }
+}
+
 fn to_status(d: &PaceData) -> BatteryStatus {
     let mut s = BatteryStatus::default();
     s.set(Reading::Soc, Some(d.soc as f64))
