@@ -379,6 +379,7 @@ dependencies = [
  "jbd_bms",
  "jk_bms",
  "log",
+ "modbus_lite",
  "num-bigint",
  "pace_bms",
  "pylontech_rs485",

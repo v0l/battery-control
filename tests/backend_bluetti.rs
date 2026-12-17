@@ -6,6 +6,8 @@ use serde::Deserialize;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+mod common;
+
 #[derive(Deserialize)]
 struct Fixture {
     read_core: Exchange,
@@ -101,10 +103,63 @@ async fn battery_status_matches_the_fixture_exchange() {
 async fn toggles_write_exactly_the_documented_frames() {
     let f = fixture();
     for c in &f.control {
-        let (mut s, writes) = station(vec![(bytes(&c.request), bytes(&c.response))]).await;
+        let core = core_with_outputs(&f, c.id == "ac" && c.on, c.id == "dc" && c.on);
+        let script = vec![
+            (bytes(&c.request), bytes(&c.response)),
+            (bytes(&f.read_core.request), core),
+        ];
+        let (mut s, writes) = station(script).await;
         s.execute(Command::Toggle { id: c.id.clone(), on: c.on }).await.unwrap();
-        assert_eq!(*writes.lock().unwrap(), vec![bytes(&c.request)]);
+        assert_eq!(writes.lock().unwrap()[0], bytes(&c.request));
     }
+}
+
+fn core_with_outputs(f: &Fixture, ac: bool, dc: bool) -> Vec<u8> {
+    let mut frame = bytes(&f.read_core.response);
+    let at = |reg: usize| 3 + (reg - 10) * 2 + 1;
+    frame[at(48)] = ac as u8;
+    frame[at(49)] = dc as u8;
+    let end = frame.len() - 2;
+    let crc = modbus_lite::crc16(&frame[..end]);
+    frame[end] = crc as u8;
+    frame[end + 1] = (crc >> 8) as u8;
+    frame
+}
+
+fn dc_on_script(f: &Fixture, after: Vec<u8>) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let c = f.control.iter().find(|c| c.id == "dc" && c.on).unwrap();
+    vec![(bytes(&c.request), bytes(&c.response)), (bytes(&f.read_core.request), after)]
+}
+
+#[tokio::test]
+async fn output_switch_confirmed_by_the_reply_takes_its_state_from_the_reply() {
+    common::capture_log();
+    let f = fixture();
+    let (mut s, _) = station(dc_on_script(&f, core_with_outputs(&f, true, true))).await;
+    s.execute(Command::Toggle { id: "dc".into(), on: true }).await.unwrap();
+    let lines = common::control_lines("toggle dc on");
+    assert!(lines.iter().any(|l| l.contains("reply=acknowledged")), "{lines:?}");
+}
+
+#[tokio::test]
+async fn output_switch_the_device_ignores_is_not_confirmed() {
+    common::capture_log();
+    let f = fixture();
+    let (mut s, _) = station(dc_on_script(&f, bytes(&f.read_core.response))).await;
+    let err = s.execute(Command::Toggle { id: "dc".into(), on: true }).await.unwrap_err();
+    assert!(matches!(err, Error::NotConfirmed { .. }), "{err:?}");
+    let lines = common::control_lines("toggle dc on");
+    assert!(lines.iter().any(|l| l.contains("not confirmed")), "{lines:?}");
+}
+
+#[tokio::test]
+async fn output_switch_with_a_corrupted_reply_is_an_error_never_ok() {
+    let f = fixture();
+    let mut bad = core_with_outputs(&f, true, true);
+    bad[10] ^= 0x01;
+    let (mut s, _) = station(dc_on_script(&f, bad)).await;
+    let res = s.execute(Command::Toggle { id: "dc".into(), on: true }).await;
+    assert!(res.is_err(), "{res:?}");
 }
 
 #[tokio::test]

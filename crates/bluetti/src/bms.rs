@@ -71,15 +71,34 @@ impl Bluetti {
     /// Turn the AC output on/off.
     pub async fn set_ac_output(&mut self, on: bool) -> Result<()> {
         self.write_register(CTRL_AC_OUTPUT, on as u16).await?;
-        self.data.ac_output_on = on;
-        Ok(())
+        let found = self.read_core().await?.ac_output_on;
+        self.confirm("ac_output", on, found)
     }
 
     /// Turn the DC output on/off.
     pub async fn set_dc_output(&mut self, on: bool) -> Result<()> {
         self.write_register(CTRL_DC_OUTPUT, on as u16).await?;
-        self.data.dc_output_on = on;
-        Ok(())
+        let found = self.read_core().await?.dc_output_on;
+        self.confirm("dc_output", on, found)
+    }
+
+    fn confirm(&self, name: &str, wanted: bool, found: bool) -> Result<()> {
+        if wanted == found {
+            return Ok(());
+        }
+        Err(Error::NotConfirmed {
+            wanted: format!("{name}={wanted}"),
+            found: format!("{name}={found}"),
+        })
+    }
+
+    async fn read_core(&mut self) -> Result<&BluettiData> {
+        let core = self.read_block(CORE_START, CORE_COUNT).await?;
+        protocol::decode_core(
+            modbus_lite::verify(&core).map_err(|e| Error::Protocol(e.into()))?,
+            &mut self.data,
+        );
+        Ok(&self.data)
     }
 
     /// Control by name — `set("ac", false)` / `set("dc", true)`.
@@ -126,7 +145,20 @@ impl Bluetti {
         log::debug!("bluetti tx write {addr}={value}: {}", hex(&req));
         self.transport.write(&req).await?;
         // Response echoes the request (fixed 8 bytes); read one frame to drain.
-        let _ = self.transport.read_frame().await?;
+        let mut echo = Vec::new();
+        for _ in 0..64 {
+            let chunk = self.transport.read_frame().await?;
+            if chunk.is_empty() {
+                if echo.is_empty() {
+                    continue;
+                }
+                break;
+            }
+            echo.extend_from_slice(&chunk);
+            if echo.len() >= req.len() {
+                break;
+            }
+        }
         Ok(())
     }
 }

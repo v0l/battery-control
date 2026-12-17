@@ -57,6 +57,13 @@ impl BluettiStation {
     }
 }
 
+fn from_bluetti(e: bluetti::Error) -> Error {
+    match e {
+        bluetti::Error::NotConfirmed { wanted, found } => Error::NotConfirmed { wanted, found },
+        other => Error::Transport(other.to_string()),
+    }
+}
+
 fn port(id: &str, label: &str, watts: u16, on: Option<bool>, settable: bool) -> PortInfo {
     PortInfo {
         id: id.to_string(),
@@ -131,11 +138,7 @@ impl Battery for BluettiStation {
             Command::Toggle { id, on } => {
                 require(self.capabilities(), Capabilities::READ_PORTS)?;
                 match id.as_str() {
-                    "ac" | "dc" => self
-                        .dev
-                        .set(&id, on)
-                        .await
-                        .map_err(|e| Error::Transport(e.to_string())),
+                    "ac" | "dc" => self.dev.set(&id, on).await.map_err(from_bluetti),
                     other => Err(Error::InvalidArgument(format!(
                         "'{other}' is not controllable on this device"
                     ))),

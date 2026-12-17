@@ -67,6 +67,7 @@ socketcan = { version = "3", optional = true }
 [dev-dependencies]
 toml = "1"
 hex = "0.4"
+modbus_lite = { path = "crates/modbus_lite" }
 num-bigint = "0.4"
 
 [features]
