@@ -373,6 +373,7 @@ dependencies = [
  "file-rotate",
  "futures-core",
  "futures-util",
+ "hex",
  "jackery",
  "jbd_bms",
  "jk_bms",
@@ -389,6 +390,7 @@ dependencies = [
  "tokio",
  "tokio-serial",
  "tokio-stream",
+ "toml",
  "vedirect",
  "victron_ble",
 ]
@@ -565,10 +567,13 @@ dependencies = [
  "clap",
  "env_logger",
  "futures-util",
+ "hex",
  "log",
  "modbus_lite",
+ "serde",
  "thiserror 2.0.20",
  "tokio",
+ "toml",
  "uuid",
 ]
 

@@ -64,6 +64,10 @@ victron_ble = { version = "1", optional = true }
 vedirect = { version = "0.2", optional = true }
 socketcan = { version = "3", optional = true }
 
+[dev-dependencies]
+toml = "1"
+hex = "0.4"
+
 [features]
 default = ["anker", "pylontech-can"]
 
@@ -154,6 +158,11 @@ required-features = ["cli", "demo", "file-log"]
 name = "cli_demo"
 path = "tests/cli_demo.rs"
 required-features = ["cli"]
+
+[[test]]
+name = "backend_bluetti"
+path = "tests/backend_bluetti.rs"
+required-features = ["bluetti"]
 
 [[bin]]
 name = "battery"

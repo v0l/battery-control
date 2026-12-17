@@ -1,0 +1,50 @@
+source = "synthetic from the layout"
+layout = "warhammerkid/bluetti_mqtt (MIT), AC200M-family page 0 register map: core block 10..69, battery block 90..121, output switches 3007 and 3008"
+note = "Frames are built from the documented register layout with CRC-16/MODBUS, not captured from a device"
+
+[read_core]
+request = "0103000a003c65d9"
+response = "01037841433230304d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000780000015e00280000000000000053000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000002c5b"
+
+[read_core.expect]
+device_type = "AC200M"
+dc_input_power = 120
+ac_input_power = 0
+ac_output_power = 350
+dc_output_power = 40
+total_battery_percent = 83
+ac_output_on = true
+dc_output_on = false
+
+[read_battery]
+request = "0103005a00206401"
+response = "010340000000001474000000000000000000001474000000000000000000000000014701480149014a00000000000000000000000000000000000000000000000000009a8d"
+
+[read_battery.expect]
+total_battery_voltage = 52.36
+pack_voltage = 52.36
+cells = [3.27, 3.28, 3.29, 3.30]
+
+[[control]]
+id = "ac"
+on = false
+request = "01060bbf0000ba0a"
+response = "01060bbf0000ba0a"
+
+[[control]]
+id = "ac"
+on = true
+request = "01060bbf00017bca"
+response = "01060bbf00017bca"
+
+[[control]]
+id = "dc"
+on = true
+request = "01060bc000014a12"
+response = "01060bc000014a12"
+
+[[control]]
+id = "dc"
+on = false
+request = "01060bc000008bd2"
+response = "01060bc000008bd2"

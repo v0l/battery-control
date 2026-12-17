@@ -34,6 +34,15 @@ impl BluettiStation {
         Ok(Self::wrap(dev))
     }
 
+    pub async fn from_transport(
+        transport: Box<dyn bluetti::transport::Transport>,
+    ) -> Result<Self> {
+        let dev = Bluetti::with_transport(transport)
+            .await
+            .map_err(|e| Error::Transport(e.to_string()))?;
+        Ok(Self::wrap(dev))
+    }
+
     fn refresh_info(&mut self, d: &BluettiData) {
         let id = self.dev.identity();
         if self.info.model.is_none() {
