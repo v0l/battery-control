@@ -263,6 +263,10 @@ pub fn log_control(device_id: &str, cmd: &crate::Command, outcome: &crate::Resul
             "control: device={device_id} cmd={} allowed_by={gating} reply=acknowledged",
             command_line(cmd)
         ),
+        Err(e @ crate::Error::NotConfirmed { .. }) => log::error!(
+            "control: device={device_id} cmd={} allowed_by={gating} reply=not confirmed: {e}",
+            command_line(cmd)
+        ),
         Err(e) => log::error!(
             "control: device={device_id} cmd={} allowed_by={gating} reply=failed: {e}",
             command_line(cmd)
@@ -393,6 +397,14 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_not_confirmed_write_reads_as_an_error_with_both_values() {
+        let e = crate::Error::NotConfirmed { wanted: "charging=false".into(), found: "charging=true".into() };
+        let text = e.to_string();
+        assert!(text.starts_with("not confirmed"), "{text}");
+        assert!(text.contains("charging=false") && text.contains("charging=true"), "{text}");
     }
 
     #[test]

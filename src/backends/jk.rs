@@ -228,6 +228,36 @@ fn to_status(p: &MybmmPack) -> BatteryStatus {
     s
 }
 
+impl JkBattery {
+    async fn confirm_switch(&mut self, id: &str, wanted: bool) -> Result<()> {
+        let found = match id {
+            "charging" => {
+                self.bms.read().await.map_err(|e| Error::Transport(e.to_string()))?;
+                self.bms.pack().charging
+            }
+            "discharging" => {
+                self.bms.read().await.map_err(|e| Error::Transport(e.to_string()))?;
+                self.bms.pack().discharging
+            }
+            "balancer" => {
+                self.bms
+                    .read_settings()
+                    .await
+                    .map_err(|e| Error::Transport(e.to_string()))?
+                    .balancer_switch
+            }
+            _ => return Ok(()),
+        };
+        if found == wanted {
+            return Ok(());
+        }
+        Err(Error::NotConfirmed {
+            wanted: format!("{id}={wanted}"),
+            found: format!("{id}={found}"),
+        })
+    }
+}
+
 #[async_trait]
 impl Battery for JkBattery {
     fn info(&self) -> &DeviceInfo {
@@ -339,6 +369,7 @@ impl Battery for JkBattery {
                     .set(&id, value)
                     .await
                     .map_err(|e| Error::Transport(e.to_string()))?;
+                self.confirm_switch(&id, on).await?;
                 // Toggles of auxiliary setting switches live in the settings
                 // cache; refresh it. The three main switches come from live
                 // frames, no re-read needed.

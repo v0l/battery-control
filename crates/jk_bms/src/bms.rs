@@ -321,6 +321,7 @@ impl JkBms {
     /// Read live data *and* wait for the settings frame.
     /// Errors if the BMS never sends one.
     pub async fn read_settings(&mut self) -> Result<JkSettings> {
+        self.pack.settings = None;
         read_data(&mut self.session, &mut self.pack, true).await?;
         self.pack
             .settings

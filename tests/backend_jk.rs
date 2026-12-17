@@ -1,10 +1,12 @@
 use async_trait::async_trait;
 use battery_control::backends::JkBattery;
-use battery_control::{Battery, Capabilities, Command, Reading};
+use battery_control::{Battery, Capabilities, Command, Error, Reading};
 use jk_bms::Transport;
 use serde::Deserialize;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+
+mod common;
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -13,6 +15,7 @@ struct Fixture {
     info: String,
     settings: String,
     cell_charging_on: Frame,
+    cell_charging_off: Frame,
     control: Vec<Control>,
     setting: Vec<Setting>,
 }
@@ -49,6 +52,7 @@ struct Fake {
     replies: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
     pending: VecDeque<Vec<u8>>,
     writes: Arc<Mutex<Vec<Vec<u8>>>>,
+    after_write: Vec<(Vec<u8>, Vec<u8>, Vec<Vec<u8>>)>,
 }
 
 #[async_trait]
@@ -61,6 +65,13 @@ impl Transport for Fake {
     }
     async fn write(&mut self, data: &[u8]) -> jk_bms::Result<usize> {
         self.writes.lock().unwrap().push(data.to_vec());
+        for (frame, request, chunks) in &self.after_write {
+            if frame == data {
+                for entry in self.replies.iter_mut().filter(|(r, _)| r == request) {
+                    entry.1 = chunks.clone();
+                }
+            }
+        }
         for (request, chunks) in &self.replies {
             if request == data {
                 self.pending.extend(chunks.clone());
@@ -84,12 +95,28 @@ fn chunks(frame: &str) -> Vec<Vec<u8>> {
 }
 
 async fn pack(f: &Fixture) -> (JkBattery, Arc<Mutex<Vec<Vec<u8>>>>) {
+    pack_after(f, Vec::new()).await
+}
+
+fn cell_frame_with(f: &Fixture, charging: bool, discharging: bool) -> Vec<Vec<u8>> {
+    let mut frame = bytes(&f.cell_charging_on.frame);
+    frame[166] = charging as u8;
+    frame[167] = discharging as u8;
+    let sum = frame[..299].iter().fold(0u8, |a, b| a.wrapping_add(*b));
+    frame[299] = sum;
+    frame.chunks(100).map(|c| c.to_vec()).collect()
+}
+
+async fn pack_after(
+    f: &Fixture,
+    after_write: Vec<(Vec<u8>, Vec<u8>, Vec<Vec<u8>>)>,
+) -> (JkBattery, Arc<Mutex<Vec<Vec<u8>>>>) {
     let writes = Arc::new(Mutex::new(Vec::new()));
     let replies = vec![
         (bytes(&f.info_request), chunks(&f.info)),
         (bytes(&f.cell_request), [chunks(&f.cell_charging_on.frame), chunks(&f.settings)].concat()),
     ];
-    let t = Fake { replies, pending: VecDeque::new(), writes: writes.clone() };
+    let t = Fake { replies, pending: VecDeque::new(), writes: writes.clone(), after_write };
     (JkBattery::from_transport("serial", "fixture", Box::new(t)).await.unwrap(), writes)
 }
 
@@ -118,21 +145,71 @@ async fn battery_status_matches_the_fixture_exchange() {
 async fn mosfet_toggles_write_exactly_the_documented_frames() {
     let f = fixture();
     for c in f.control.iter().filter(|c| c.id == "charging" || c.id == "discharging") {
-        let (mut b, writes) = pack(&f).await;
+        let state = (c.id != "charging" || c.on, c.id != "discharging" || c.on);
+        let after = vec![(bytes(&c.frame), bytes(&f.cell_request), cell_frame_with(&f, state.0, state.1))];
+        let (mut b, writes) = pack_after(&f, after).await;
         b.status().await.unwrap();
         b.execute(Command::Toggle { id: c.id.clone(), on: c.on }).await.unwrap();
-        assert_eq!(writes.lock().unwrap().last().unwrap(), &bytes(&c.frame), "{}", c.name);
+        let sent = writes.lock().unwrap();
+        assert!(sent.contains(&bytes(&c.frame)), "{}", c.name);
     }
+}
+
+#[tokio::test]
+async fn mosfet_switch_confirmed_by_the_reply_takes_its_state_from_the_reply() {
+    common::capture_log();
+    let f = fixture();
+    let c = f.control.iter().find(|c| c.name == "charging_off").unwrap();
+    let after = vec![(bytes(&c.frame), bytes(&f.cell_request), chunks(&f.cell_charging_off.frame))];
+    let (mut b, _) = pack_after(&f, after).await;
+    b.status().await.unwrap();
+    b.execute(Command::Toggle { id: "charging".into(), on: false }).await.unwrap();
+    let lines = common::control_lines("toggle charging off");
+    assert!(lines.iter().any(|l| l.contains("reply=acknowledged")), "{lines:?}");
+    let st = b.status().await.unwrap();
+    assert_eq!(st.switch("charging"), Some(false));
+}
+
+#[tokio::test]
+async fn mosfet_switch_the_device_ignores_is_not_confirmed_and_state_is_unchanged() {
+    common::capture_log();
+    let f = fixture();
+    let (mut b, _) = pack(&f).await;
+    b.status().await.unwrap();
+    let err = b.execute(Command::Toggle { id: "charging".into(), on: false }).await.unwrap_err();
+    assert!(matches!(err, Error::NotConfirmed { .. }), "{err:?}");
+    let lines = common::control_lines("toggle charging off");
+    assert!(lines.iter().any(|l| l.contains("not confirmed")), "{lines:?}");
+    let st = b.status().await.unwrap();
+    assert_eq!(st.switch("charging"), Some(true));
+}
+
+#[tokio::test]
+async fn mosfet_switch_with_a_corrupted_reply_is_an_error_never_ok() {
+    let f = fixture();
+    let c = f.control.iter().find(|c| c.name == "charging_off").unwrap();
+    let mut bad = bytes(&f.cell_charging_off.frame);
+    bad[200] ^= 0x01;
+    let chunks_bad: Vec<Vec<u8>> = bad.chunks(100).map(|c| c.to_vec()).collect();
+    let after = vec![(bytes(&c.frame), bytes(&f.cell_request), chunks_bad)];
+    let (mut b, _) = pack_after(&f, after).await;
+    b.status().await.unwrap();
+    let res = b.execute(Command::Toggle { id: "charging".into(), on: false }).await;
+    assert!(res.is_err(), "{res:?}");
 }
 
 #[tokio::test]
 async fn balancer_toggle_writes_the_documented_frame() {
     let f = fixture();
     let c = f.control.iter().find(|c| c.id == "balancer").unwrap();
-    let (mut b, writes) = pack(&f).await;
+    let mut settings = bytes(&f.settings);
+    settings[126] = c.on as u8;
+    settings[299] = settings[..299].iter().fold(0u8, |a, b| a.wrapping_add(*b));
+    let reply: Vec<Vec<u8>> = [chunks(&f.cell_charging_on.frame), settings.chunks(100).map(|c| c.to_vec()).collect()].concat();
+    let (mut b, writes) = pack_after(&f, vec![(bytes(&c.frame), bytes(&f.cell_request), reply)]).await;
     b.status().await.unwrap();
     b.execute(Command::Toggle { id: "balancer".into(), on: c.on }).await.unwrap();
-    assert_eq!(writes.lock().unwrap().last().unwrap(), &bytes(&c.frame));
+    assert!(writes.lock().unwrap().contains(&bytes(&c.frame)));
 }
 
 #[tokio::test]
