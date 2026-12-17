@@ -4,6 +4,7 @@
 use crate::error::{Error, Result};
 use crate::packet::split_enc_frames;
 use crate::protobuf::{decode_hd31, Telemetry};
+use crate::secp160r1::KeyPair;
 use crate::session::Handshake;
 use crate::transport::{model_name, Transport};
 use crate::Packet;
@@ -29,14 +30,23 @@ impl Ecoflow {
 
     /// Run the handshake over an arbitrary transport (also used in tests).
     pub async fn with_transport(
+        transport: Box<dyn Transport>,
+        serial: &str,
+        user_id: &str,
+    ) -> Result<Self> {
+        Self::with_transport_keypair(transport, serial, user_id, KeyPair::generate()).await
+    }
+
+    pub async fn with_transport_keypair(
         mut transport: Box<dyn Transport>,
         serial: &str,
         user_id: &str,
+        keypair: KeyPair,
     ) -> Result<Self> {
         transport.open().await?;
         let identity = transport.identity();
 
-        let (mut hs, first) = Handshake::start(serial, user_id);
+        let (mut hs, first) = Handshake::start_with(keypair, serial, user_id);
         transport.write(&first).await?;
 
         let mut buf: Vec<u8> = Vec::new();

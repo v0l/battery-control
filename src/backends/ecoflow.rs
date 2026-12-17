@@ -20,6 +20,17 @@ pub struct EcoflowStation {
 }
 
 impl EcoflowStation {
+    pub fn from_device(dev: Ecoflow) -> Self {
+        let info = DeviceInfo {
+            backend: "ecoflow".into(),
+            manufacturer: Some("EcoFlow".into()),
+            model: Some(dev.model().to_string()),
+            serial: Some(dev.serial().to_string()),
+            ..Default::default()
+        };
+        Self { dev, info }
+    }
+
     /// Connect over BLE and authenticate. `serial` comes from discovery; the
     /// account `user_id` is taken from `ECOFLOW_USER_ID`.
     #[cfg(feature = "ecoflow")]
@@ -32,14 +43,7 @@ impl EcoflowStation {
         let dev = Ecoflow::connect_ble(id, serial, &user_id)
             .await
             .map_err(|e| Error::Transport(e.to_string()))?;
-        let info = DeviceInfo {
-            backend: "ecoflow".into(),
-            manufacturer: Some("EcoFlow".into()),
-            model: Some(dev.model().to_string()),
-            serial: Some(dev.serial().to_string()),
-            ..Default::default()
-        };
-        Ok(Self { dev, info })
+        Ok(Self::from_device(dev))
     }
 }
 

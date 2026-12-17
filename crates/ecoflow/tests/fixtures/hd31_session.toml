@@ -1,0 +1,39 @@
+source = "synthetic from the layout"
+layout = "rabits/ef-ble-reverse (Apache-2.0): 5A5A outer frame, AA inner packet with CRC-8 header and CRC-16, secp160r1 ECDH, AES-128-CBC, session key from the login key table, auth secret md5(user_id + serial). Every frame here is produced by an independent encoder (Python with cryptography), not captured from a device"
+note = "Private scalars, serial and user id are test values. The handshake is replayed with the client key fixed so every client frame is deterministic. Telemetry field numbers follow the crate best-effort mapping and are not validated on hardware"
+serial = "HD31TESTSERIAL01"
+user_id = "1234567890"
+client_private = 4660
+device_private = 39321
+
+[[step]]
+name = "pubkey"
+client = "5a5a00012c000100ffe5b735c6b23f97ac2d7c1722e62587025e3a428d2203e2951aa08d9986f8cc9d1ea60f9c6b6f0bcc6a"
+device = "5a5a00012d00010000fddda88f5af77097571bef6a7889b77aeda9469d13fe4a496927d7be519870417e67fa15a9bf6432c2fe"
+
+[[step]]
+name = "keyinfo"
+client = "5a5a000103000286c2"
+device = "5a5a0001230002ac9b1b59d3cffee1aef551a755e00c6d8614805d74ca50785d569cd06ba4f1759d7c"
+
+[[step]]
+name = "auth_status"
+client = "5a5a10012200b6b114efefe8f1c1a03e6d9eede1ee891463ec732e701ca2362c9bfc1f8120c56fe2"
+device = "5a5a1001220094b28d381b000af2ac15530c556677c4e9d5f7010596f75933da03cff9f3208cd775"
+
+[[step]]
+name = "auth"
+client = "5a5a10014200024a278706d83f96c7df10313df661efe05a3ad5d58b136047e830f972f9a46c02c49e20991c70cd84fd8decc78acf27afd9e0c9760b6c7bfddf785d4d20b6b594c6"
+device = "5a5a1001220094b28d381b000af2ac15530c556677c416b313e48397ccc40e1288d0710ef80b8d63"
+
+[telemetry_float]
+frame = "5a5a10012200f89a657aa98c1a567e659e996d4b621b22d6b627426f99ed50d48d42eb90c92cbba0"
+soc = 46.5
+
+[telemetry_varint]
+frame = "5a5a1001220029df53d689ceac953bd8d8c24f99a3c0f825410cc8c3d11feb519e30bfe59df06b88"
+soc = 46.0
+
+[xor_packet]
+bytes = "aa030a005c0d5a00000000000b2101010c20d85f5d4274775a5a6018e224"
+plain_payload = "820507182e2d00003a42"

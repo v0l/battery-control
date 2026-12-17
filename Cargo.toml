@@ -67,6 +67,7 @@ socketcan = { version = "3", optional = true }
 [dev-dependencies]
 toml = "1"
 hex = "0.4"
+num-bigint = "0.4"
 
 [features]
 default = ["anker", "pylontech-can"]
@@ -183,6 +184,11 @@ required-features = ["jbd-ble"]
 name = "backend_sok"
 path = "tests/backend_sok.rs"
 required-features = ["sok"]
+
+[[test]]
+name = "backend_ecoflow"
+path = "tests/backend_ecoflow.rs"
+required-features = ["ecoflow"]
 
 [[test]]
 name = "backend_pace"
