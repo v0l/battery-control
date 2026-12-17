@@ -2414,6 +2414,7 @@ dependencies = [
  "btleplug",
  "clap",
  "futures-util",
+ "hex",
  "libc",
  "log",
  "serde",
@@ -2422,6 +2423,7 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
  "tokio-serial",
+ "toml",
  "uuid",
 ]
 

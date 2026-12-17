@@ -191,6 +191,11 @@ path = "tests/backend_ecoflow.rs"
 required-features = ["ecoflow"]
 
 [[test]]
+name = "backend_jk"
+path = "tests/backend_jk.rs"
+required-features = ["jk"]
+
+[[test]]
 name = "backend_pace"
 path = "tests/backend_pace.rs"
 required-features = ["pace"]

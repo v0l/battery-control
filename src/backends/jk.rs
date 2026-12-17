@@ -93,6 +93,19 @@ impl JkBattery {
     }
 }
 
+impl JkBattery {
+    pub async fn from_transport(
+        transport_name: &str,
+        target: &str,
+        transport: Box<dyn jk_bms::Transport>,
+    ) -> Result<Self> {
+        let bms = JkBms::open(transport_name, target, transport)
+            .await
+            .map_err(|e| Error::Transport(e.to_string()))?;
+        Ok(Self::wrap(bms))
+    }
+}
+
 /// Map the decoded JK settings frame to normalized [`Setting`]s.
 ///
 /// Ids match the [`jk_bms::SETTINGS`] register names so every entry can be

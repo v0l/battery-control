@@ -42,6 +42,10 @@ bluetooth = ["dep:btleplug", "dep:uuid", "dep:futures-util"]
 serial = ["dep:tokio-serial"]
 can = ["dep:socketcan"]
 
+[dev-dependencies]
+toml = "1"
+hex = "0.4"
+
 [lib]
 name = "jk_bms"
 path = "src/lib.rs"
