@@ -27,6 +27,9 @@ pub enum Error {
     #[error("timed out")]
     Timeout,
 
+    #[error("not confirmed by the device: wanted {wanted}, device reports {found}")]
+    NotConfirmed { wanted: String, found: String },
+
     /// A backend-specific error passed through verbatim.
     #[error("backend error: {0}")]
     Backend(String),
