@@ -55,6 +55,13 @@ impl JackeryStation {
     }
 }
 
+fn from_jackery(e: jackery::Error) -> Error {
+    match e {
+        jackery::Error::NotConfirmed { wanted, found } => Error::NotConfirmed { wanted, found },
+        other => Error::Transport(other.to_string()),
+    }
+}
+
 fn port(id: &str, label: &str, on: bool) -> PortInfo {
     PortInfo {
         id: id.to_string(),
@@ -112,11 +119,7 @@ impl Battery for JackeryStation {
             Command::Toggle { id, on } => {
                 require(self.capabilities(), Capabilities::READ_PORTS)?;
                 match id.as_str() {
-                    "ac" | "dc" | "usb" | "car" => self
-                        .dev
-                        .set(&id, on)
-                        .await
-                        .map_err(|e| Error::Transport(e.to_string())),
+                    "ac" | "dc" | "usb" | "car" => self.dev.set(&id, on).await.map_err(from_jackery),
                     other => Err(Error::InvalidArgument(format!(
                         "'{other}' is not controllable on this device"
                     ))),

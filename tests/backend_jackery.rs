@@ -7,6 +7,8 @@ use serde::Deserialize;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+mod common;
+
 #[derive(Deserialize)]
 struct Fixture {
     key: String,
@@ -101,12 +103,49 @@ async fn battery_status_matches_the_fixture_exchange() {
 async fn every_toggle_writes_exactly_the_documented_command() {
     let f = fixture();
     for c in &f.control {
-        let (mut s, writes) = station(&f, Vec::new()).await;
-        s.execute(Command::Toggle { id: c.id.clone(), on: c.on }).await.unwrap();
+        let status = &f.status[if c.id == "ac" && c.on { 0 } else { 1 }];
+        let (mut s, writes) = station(&f, vec![Vec::new(), bytes(&status.encrypted)]).await;
+        let _ = s.execute(Command::Toggle { id: c.id.clone(), on: c.on }).await;
         let written = writes.lock().unwrap().clone();
-        assert_eq!(written.len(), 1);
+        assert_eq!(written.len(), 2);
         assert_eq!(decrypted(&f, &written[0]), bytes(&c.plain), "{} {}", c.id, c.on);
     }
+}
+
+fn control_to<'a>(f: &'a Fixture, id: &str, on: bool) -> &'a Control {
+    f.control.iter().find(|c| c.id == id && c.on == on).unwrap()
+}
+
+#[tokio::test]
+async fn output_switch_confirmed_by_the_reply_takes_its_state_from_the_reply() {
+    common::capture_log();
+    let f = fixture();
+    let (mut s, writes) = station(&f, vec![Vec::new(), bytes(&f.status[1].encrypted)]).await;
+    s.execute(Command::Toggle { id: "dc".into(), on: true }).await.unwrap();
+    assert_eq!(decrypted(&f, &writes.lock().unwrap()[0]), bytes(&control_to(&f, "dc", true).plain));
+    let lines = common::control_lines("toggle dc on");
+    assert!(lines.iter().any(|l| l.contains("reply=acknowledged")), "{lines:?}");
+}
+
+#[tokio::test]
+async fn output_switch_the_device_ignores_is_not_confirmed() {
+    common::capture_log();
+    let f = fixture();
+    let (mut s, _) = station(&f, vec![Vec::new(), bytes(&f.status[0].encrypted)]).await;
+    let err = s.execute(Command::Toggle { id: "dc".into(), on: true }).await.unwrap_err();
+    assert!(matches!(err, Error::NotConfirmed { .. }), "{err:?}");
+    let lines = common::control_lines("toggle dc on");
+    assert!(lines.iter().any(|l| l.contains("not confirmed")), "{lines:?}");
+}
+
+#[tokio::test]
+async fn output_switch_with_a_corrupted_reply_is_an_error_never_ok() {
+    let f = fixture();
+    let mut bad = bytes(&f.status[1].encrypted);
+    bad[7] ^= 0x01;
+    let (mut s, _) = station(&f, vec![Vec::new(), bad]).await;
+    let res = s.execute(Command::Toggle { id: "dc".into(), on: true }).await;
+    assert!(res.is_err(), "{res:?}");
 }
 
 #[tokio::test]

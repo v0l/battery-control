@@ -86,6 +86,19 @@ impl Jackery {
         self.transport.write(&enc).await?;
         // Best-effort: drain one response frame (the ack).
         let _ = self.transport.read_frame().await;
+        let data = self.read().await?;
+        let found = match id {
+            "ac" => data.ac_on(),
+            "dc" => data.dc_on(),
+            "usb" => data.usb_on(),
+            _ => data.car_on(),
+        };
+        if found != on {
+            return Err(Error::NotConfirmed {
+                wanted: format!("{id}={on}"),
+                found: format!("{id}={found}"),
+            });
+        }
         Ok(())
     }
 

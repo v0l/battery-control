@@ -149,12 +149,14 @@ async fn every_control_writes_exactly_the_documented_command() {
     let f = fixture();
     assert_eq!(f.control.len(), 8);
     for c in &f.control {
-        let (t, writes) = fake(Vec::new());
+        let status = &f.status[if c.id == "ac" && c.on { 0 } else { 1 }];
+        let (t, writes) = fake(vec![Vec::new(), bytes(&status.encrypted)]);
         let mut j = device(&f, t).await;
-        j.set(&c.id, c.on).await.unwrap();
+        let _ = j.set(&c.id, c.on).await;
         let written = writes.lock().unwrap().clone();
-        assert_eq!(written.len(), 1);
+        assert_eq!(written.len(), 2);
         assert_eq!(plaintext_of(&f, &written[0]), bytes(&c.plain), "{} {}", c.id, c.on);
+        assert_eq!(plaintext_of(&f, &written[1]), bytes(&f.query.plain));
     }
 }
 
