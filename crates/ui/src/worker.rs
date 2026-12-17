@@ -243,8 +243,11 @@ async fn run(mut commands: UnboundedReceiver<Command>, mut cx: Ctx) {
                 Command::Control(control) => {
                     if let Some(battery) = link.as_mut() {
                         match tokio::time::timeout(COMMAND_LIMIT, battery.execute(control)).await {
-                            Ok(Ok(())) => {}
-                            Ok(Err(e)) => out.send(Update::Notice(e.to_string())),
+                            Ok(outcome) => {
+                                if let Some(text) = control_notice(&outcome) {
+                                    out.send(Update::Notice(text));
+                                }
+                            }
                             Err(_) => out.send(Update::Notice("the device did not answer".into())),
                         }
                         poll = !battery.has_stream();
@@ -291,6 +294,16 @@ async fn run(mut commands: UnboundedReceiver<Command>, mut cx: Ctx) {
         }
     }
     drop_link(&mut link).await;
+}
+
+pub fn control_notice(outcome: &battery_control::Result<()>) -> Option<String> {
+    match outcome {
+        Ok(()) => None,
+        Err(e @ battery_control::Error::NotConfirmed { .. }) => {
+            Some(format!("the device did not switch: {e}"))
+        }
+        Err(e) => Some(e.to_string()),
+    }
 }
 
 async fn pair(battery: &mut dyn Battery, input: AuthInput, out: &Out) -> bool {

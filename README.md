@@ -16,14 +16,14 @@ use.
 | Feature | Backend | Class | Transport | Read | Control | Tested against |
 |---------|---------|-------|-----------|------|---------|-----------------|
 | `anker` *(default)* | [`anker_solix`] Anker SOLIX | power station | BLE | SOC, ports, temp | AC/DC ports | synthetic |
-| `jk` | [`jk_bms`] JK BMS | cell BMS | serial + BLE (async) | cells, temp, alarms | MOSFETs, settings | synthetic |
-| `jbd` | [`jbd_bms`] JBD / Xiaoxiang / Overkill | cell BMS | serial + BLE | cells, temp, alarms | charge/discharge MOSFETs | documented example (basic info), synthetic (cells, control) |
+| `jk` | [`jk_bms`] JK BMS | cell BMS | serial + BLE (async) | cells, temp, alarms | MOSFETs, settings (MOSFET and balancer switches confirmed by read back) | synthetic |
+| `jbd` | [`jbd_bms`] JBD / Xiaoxiang / Overkill | cell BMS | serial + BLE | cells, temp, alarms | charge/discharge MOSFETs (confirmed by read back) | documented example (basic info), synthetic (cells, control) |
 | `sok` | [`sok_bms`] SOK / ABC-BMS | cell BMS | BLE (EE + Modbus) | cells, temps, SOC, capacity | — (read-only) | synthetic |
 | `renogy` | [`renogy_bms`] Renogy smart battery | cell BMS | BLE (BT-1/BT-2) | cells, temps, SOC, capacity | — (read-only) | synthetic |
 | `pace` | [`pace_bms`] PACE-BMS (many rack rebrands) | rack BMS | RS485 (Modbus) | cells, temps, SOC/SOH, capacity | — (read-only) | synthetic |
 | `seplos` | [`seplos_bms`] Seplos V3 | rack BMS | RS485 (Modbus) | 16 cells, temps, SOC/SOH, capacity | — (read-only) | documented example |
-| `bluetti` | [`bluetti`] Bluetti (AC/EB/EP) | power station | BLE (local, Modbus) | SOC, in/out power, ports, cells | AC/DC output | synthetic |
-| `jackery` | [`jackery`] Jackery Explorer | power station | BLE (local, RC4) | SOC, in/out power, temp, ports | AC/DC/USB/car | synthetic |
+| `bluetti` | [`bluetti`] Bluetti (AC/EB/EP) | power station | BLE (local, Modbus) | SOC, in/out power, ports, cells | AC/DC output (confirmed by read back) | synthetic |
+| `jackery` | [`jackery`] Jackery Explorer | power station | BLE (local, RC4) | SOC, in/out power, temp, ports | AC/DC/USB/car (confirmed by read back) | synthetic |
 | `ecoflow` | [`ecoflow`] EcoFlow HD31/Y711 | power station | BLE (local, encrypted) | SOC (experimental) | — | synthetic |
 | `daly` | [`dalybms`] Daly BMS | cell BMS | serial (async) | SOC, MOSFET, capacity | MOSFETs, SOC | none here (external crate) |
 | `victron` | [`victron_ble`] Victron | monitor | BLE broadcast | SOC, V/I, temp, alarms | — (read-only) | none here (external crate) |

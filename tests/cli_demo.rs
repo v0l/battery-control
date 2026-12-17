@@ -64,6 +64,26 @@ fn scan_status_and_set_work_against_the_simulated_devices() {
 }
 
 #[test]
+fn a_write_the_device_does_not_confirm_exits_non_zero_and_says_so() {
+    let dir = sandbox("unconfirmed");
+    let out = Command::new(battery_bin())
+        .args(["--demo", "set", "demo:pack", "stuck", "on"])
+        .env("BATTERY_LOG_DIR", &dir)
+        .env("BATTERY_LOG", "info")
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("run the battery CLI");
+    assert!(!out.status.success(), "an unconfirmed write must exit non-zero");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stdout.contains("ok:"), "must not print success:\n{stdout}");
+    assert!(stderr.contains("error: not confirmed"), "stderr:\n{stderr}");
+    let text = std::fs::read_to_string(dir.join("battery-control.log")).unwrap();
+    assert!(text.contains("reply=not confirmed"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_refused_write_is_logged_as_a_failure() {
     let dir = sandbox("refused");
     let out = Command::new(battery_bin())

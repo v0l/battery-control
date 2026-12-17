@@ -185,6 +185,12 @@ impl Battery for SimBattery {
                     "discharging" => self.discharging = on,
                     "balancer" => self.balancer = on,
                     "ac" => self.ac = on,
+                    "stuck" => {
+                        return Err(Error::NotConfirmed {
+                            wanted: format!("stuck={on}"),
+                            found: format!("stuck={}", !on),
+                        })
+                    }
                     _ => return Err(Error::Unsupported),
                 }
                 Ok(())
