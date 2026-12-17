@@ -3813,10 +3813,13 @@ dependencies = [
  "clap",
  "env_logger",
  "futures-util",
+ "hex",
  "log",
  "modbus_lite",
+ "serde",
  "thiserror 2.0.20",
  "tokio",
+ "toml",
  "uuid",
 ]
 

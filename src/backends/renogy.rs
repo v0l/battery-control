@@ -60,6 +60,18 @@ impl RenogyBattery {
     }
 }
 
+impl RenogyBattery {
+    pub async fn from_transport(
+        transport: Box<dyn renogy_bms::transport::Transport>,
+        unit: u8,
+    ) -> Result<Self> {
+        let bms = RenogyBms::with_transport(transport, unit)
+            .await
+            .map_err(|e| Error::Transport(e.to_string()))?;
+        Ok(Self::wrap(bms))
+    }
+}
+
 fn to_status(d: &RenogyData) -> BatteryStatus {
     let mut s = BatteryStatus::default();
     s.set(Reading::Soc, Some(d.soc as f64))

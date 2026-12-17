@@ -29,6 +29,12 @@ default = ["bluetooth"]
 bluetooth = ["dep:btleplug", "dep:uuid", "dep:tokio", "dep:futures-util", "ble_util/gatt"]
 cli = ["bluetooth", "dep:clap", "dep:env_logger", "tokio/rt-multi-thread", "tokio/macros"]
 
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+hex = "0.4"
+
 [[bin]]
 name = "renogytool"
 path = "src/bin/renogytool/main.rs"

@@ -1,0 +1,35 @@
+source = "synthetic from the layout"
+layout = "cyrils/renogy-bt BatteryClient register map (GPL-3.0, only register numbers and scale factors used): Modbus function 0x03, unit 0xFF, cells 5000x17, temperatures 5017x17, info 5042x6, model 5122x8"
+note = "Register values are chosen by the fixture author and framed with CRC-16/MODBUS, not captured from a device"
+
+unit = 255
+
+[[section]]
+name = "cells"
+request = "ff031388001114b6"
+response = "ff032200040021002100220021000000000000000000000000000000000000000000000000ff0b"
+
+[[section]]
+name = "temps"
+request = "ff031399001144b3"
+response = "ff0322000400fa00fc00f800fb0000000000000000000000000000000000000000000000005f40"
+
+[[section]]
+name = "info"
+request = "ff0313b2000674b5"
+response = "ff030c008c009100013880000186a0fc4a"
+
+[[section]]
+name = "model"
+request = "ff0314020008f5e2"
+response = "ff03105242543130304c46503132532d470000ef7c"
+
+[expect]
+cells = [3.3, 3.3, 3.4, 3.3]
+temps = [25.0, 25.2, 24.8, 25.1]
+current = 1.4
+voltage = 14.5
+remaining_ah = 80.0
+capacity_ah = 100.0
+soc = 80.0
+model = "RBT100LFP12S-G"
