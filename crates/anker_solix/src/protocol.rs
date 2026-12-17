@@ -78,7 +78,6 @@ pub fn build_packet(pattern: [u8; 3], cmd: [u8; 2], payload: &[u8]) -> Vec<u8> {
     pkt
 }
 
-/// Build an outbound encrypted command packet `elapsed_secs` after negotiation.
 pub fn encrypted_command_packet(
     secret: &[u8; 32],
     elapsed_secs: u32,

@@ -13,24 +13,32 @@ use.
 
 ## Backends
 
-| Feature | Backend | Class | Transport | Read | Control |
-|---------|---------|-------|-----------|------|---------|
-| `anker` *(default)* | [`anker_solix`] Anker SOLIX | power station | BLE | SOC, ports, temp | AC/DC ports |
-| `jk` | [`jk_bms`] JK BMS | cell BMS | serial + BLE (async) | cells, temp, alarms | MOSFETs, settings |
-| `jbd` | [`jbd_bms`] JBD / Xiaoxiang / Overkill | cell BMS | serial + BLE | cells, temp, alarms | charge/discharge MOSFETs |
-| `sok` | [`sok_bms`] SOK / ABC-BMS | cell BMS | BLE (EE + Modbus) | cells, temps, SOC, capacity | — (read-only) |
-| `renogy` | [`renogy_bms`] Renogy smart battery | cell BMS | BLE (BT-1/BT-2) | cells, temps, SOC, capacity | — (read-only) |
-| `pace` | [`pace_bms`] PACE-BMS (many rack rebrands) | rack BMS | RS485 (Modbus) | cells, temps, SOC/SOH, capacity | — (read-only) |
-| `seplos` | [`seplos_bms`] Seplos V3 | rack BMS | RS485 (Modbus) | 16 cells, temps, SOC/SOH, capacity | — (read-only) |
-| `bluetti` | [`bluetti`] Bluetti (AC/EB/EP) | power station | BLE (local, Modbus) | SOC, in/out power, ports, cells | AC/DC output |
-| `jackery` | [`jackery`] Jackery Explorer | power station | BLE (local, RC4) | SOC, in/out power, temp, ports | AC/DC/USB/car |
-| `ecoflow` | [`ecoflow`] EcoFlow HD31/Y711 | power station | BLE (local, encrypted) | SOC (experimental) | — |
-| `daly` | [`dalybms`] Daly BMS | cell BMS | serial (async) | SOC, MOSFET, capacity | MOSFETs, SOC |
-| `victron` | [`victron_ble`] Victron | monitor | BLE broadcast | SOC, V/I, temp, alarms | — (read-only) |
-| `vedirect` | [`vedirect`] Victron VE.Direct | monitor | serial (BMV/SmartShunt) | V/I, SOC, TTG | — (read-only) |
-| `pylontech-can` *(default)* | native Pylontech CAN | rack (EG4/SOK/…) | CAN frames | SOC, V/I/T, limits, alarms | — (read-only) |
-| `pylontech-rs485` | [`pylontech_rs485`] Pylontech console | rack (US2000/US3000) | RS485 (ASCII) | per-cell/module, SOC, temps | — (read-only) |
-| `can-socket` | Pylontech CAN via SocketCAN | rack | Linux CAN | as above | — |
+| Feature | Backend | Class | Transport | Read | Control | Tested against |
+|---------|---------|-------|-----------|------|---------|-----------------|
+| `anker` *(default)* | [`anker_solix`] Anker SOLIX | power station | BLE | SOC, ports, temp | AC/DC ports | synthetic |
+| `jk` | [`jk_bms`] JK BMS | cell BMS | serial + BLE (async) | cells, temp, alarms | MOSFETs, settings | synthetic |
+| `jbd` | [`jbd_bms`] JBD / Xiaoxiang / Overkill | cell BMS | serial + BLE | cells, temp, alarms | charge/discharge MOSFETs | documented example (basic info), synthetic (cells, control) |
+| `sok` | [`sok_bms`] SOK / ABC-BMS | cell BMS | BLE (EE + Modbus) | cells, temps, SOC, capacity | — (read-only) | synthetic |
+| `renogy` | [`renogy_bms`] Renogy smart battery | cell BMS | BLE (BT-1/BT-2) | cells, temps, SOC, capacity | — (read-only) | synthetic |
+| `pace` | [`pace_bms`] PACE-BMS (many rack rebrands) | rack BMS | RS485 (Modbus) | cells, temps, SOC/SOH, capacity | — (read-only) | synthetic |
+| `seplos` | [`seplos_bms`] Seplos V3 | rack BMS | RS485 (Modbus) | 16 cells, temps, SOC/SOH, capacity | — (read-only) | documented example |
+| `bluetti` | [`bluetti`] Bluetti (AC/EB/EP) | power station | BLE (local, Modbus) | SOC, in/out power, ports, cells | AC/DC output | synthetic |
+| `jackery` | [`jackery`] Jackery Explorer | power station | BLE (local, RC4) | SOC, in/out power, temp, ports | AC/DC/USB/car | synthetic |
+| `ecoflow` | [`ecoflow`] EcoFlow HD31/Y711 | power station | BLE (local, encrypted) | SOC (experimental) | — | synthetic |
+| `daly` | [`dalybms`] Daly BMS | cell BMS | serial (async) | SOC, MOSFET, capacity | MOSFETs, SOC | none here (external crate) |
+| `victron` | [`victron_ble`] Victron | monitor | BLE broadcast | SOC, V/I, temp, alarms | — (read-only) | none here (external crate) |
+| `vedirect` | [`vedirect`] Victron VE.Direct | monitor | serial (BMV/SmartShunt) | V/I, SOC, TTG | — (read-only) | none here (external crate) |
+| `pylontech-can` *(default)* | native Pylontech CAN | rack (EG4/SOK/…) | CAN frames | SOC, V/I/T, limits, alarms | — (read-only) | synthetic (unit tests only) |
+| `pylontech-rs485` | [`pylontech_rs485`] Pylontech console | rack (US2000/US3000) | RS485 (ASCII) | per-cell/module, SOC, temps | — (read-only) | synthetic |
+| `can-socket` | Pylontech CAN via SocketCAN | rack | Linux CAN | as above | — | synthetic (unit tests only) |
+
+**Tested against** says where the frames in each backend's tests come from.
+`recorded` is a capture from a real device, `documented example` is a frame
+printed in the vendor or reference document, `synthetic` is built from the
+documented layout with values chosen by the test author. No backend has a
+`recorded` fixture yet. Fixtures live in `crates/<name>/tests/fixtures/` and
+name their source and licence per file; run them with `cargo test --workspace`
+and `cargo test --features full --tests`.
 
 `full` enables every host-buildable backend (everything except the Linux-only
 `can-socket`).

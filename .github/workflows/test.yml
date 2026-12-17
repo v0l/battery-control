@@ -1,0 +1,31 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libdbus-1-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: backend crates
+        run: >
+          cargo test --locked
+          -p bluetti -p pace_bms -p seplos_bms -p pylontech_rs485 -p renogy_bms
+          -p jackery -p jbd_bms -p anker_solix -p sok_bms -p ecoflow -p jk_bms
+          --tests
+      - name: backend adapters
+        run: >
+          cargo test --locked --features
+          anker,jk,jbd,sok,renogy,pace,seplos,bluetti,jackery,ecoflow,pylontech-rs485
+          --test backend_bluetti --test backend_pace --test backend_seplos
+          --test backend_pylontech_rs485 --test backend_renogy --test backend_jackery
+          --test backend_jbd --test backend_sok --test backend_ecoflow --test backend_jk
