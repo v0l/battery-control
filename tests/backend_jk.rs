@@ -48,11 +48,13 @@ fn bytes(s: &str) -> Vec<u8> {
     hex::decode(s).unwrap()
 }
 
+type AfterWrite = Vec<(Vec<u8>, Vec<u8>, Vec<Vec<u8>>)>;
+
 struct Fake {
     replies: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
     pending: VecDeque<Vec<u8>>,
     writes: Arc<Mutex<Vec<Vec<u8>>>>,
-    after_write: Vec<(Vec<u8>, Vec<u8>, Vec<Vec<u8>>)>,
+    after_write: AfterWrite,
 }
 
 #[async_trait]
@@ -109,7 +111,7 @@ fn cell_frame_with(f: &Fixture, charging: bool, discharging: bool) -> Vec<Vec<u8
 
 async fn pack_after(
     f: &Fixture,
-    after_write: Vec<(Vec<u8>, Vec<u8>, Vec<Vec<u8>>)>,
+    after_write: AfterWrite,
 ) -> (JkBattery, Arc<Mutex<Vec<Vec<u8>>>>) {
     let writes = Arc::new(Mutex::new(Vec::new()));
     let replies = vec![

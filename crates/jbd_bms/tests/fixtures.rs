@@ -178,19 +178,34 @@ async fn toggling_a_fet_writes_the_documented_frame_combined_with_the_other_fet(
         ("discharging", false, "discharge_off"),
     ];
     for (id, on, name) in cases {
-        let (t, writes) = fake(snapshot(&f));
+        let mut replies = snapshot(&f);
+        replies.push(basic_with_fets(&f, id != "charging", id != "discharging"));
+        let (t, writes) = fake(replies);
         let mut bms = JbdBms::with_transport(t).await.unwrap();
         bms.read().await.unwrap();
         bms.set(id, on).await.unwrap();
-        assert_eq!(writes.lock().unwrap().last().unwrap(), &by_name(name), "{id}");
+        assert_eq!(writes.lock().unwrap().iter().rev().nth(1).unwrap(), &by_name(name), "{id}");
     }
-    let (t, writes) = fake(snapshot(&f));
+    let mut replies = snapshot(&f);
+    replies.push(basic_with_fets(&f, false, false));
+    replies.push(basic_with_fets(&f, true, true));
+    let (t, writes) = fake(replies);
     let mut bms = JbdBms::with_transport(t).await.unwrap();
     bms.read().await.unwrap();
     bms.set_mosfet(false, false).await.unwrap();
-    assert_eq!(writes.lock().unwrap().last().unwrap(), &by_name("both_off"));
+    assert_eq!(writes.lock().unwrap().iter().rev().nth(1).unwrap(), &by_name("both_off"));
     bms.set_mosfet(true, true).await.unwrap();
-    assert_eq!(writes.lock().unwrap().last().unwrap(), &by_name("both_on"));
+    assert_eq!(writes.lock().unwrap().iter().rev().nth(1).unwrap(), &by_name("both_on"));
+}
+
+fn basic_with_fets(f: &Fixture, charge: bool, discharge: bool) -> Vec<u8> {
+    let mut frame = bytes(&f.basic.response);
+    let len = frame[3] as usize;
+    frame[4 + 20] = charge as u8 | (discharge as u8) << 1;
+    let [hi, lo] = protocol::checksum(&frame[2..4 + len]);
+    frame[4 + len] = hi;
+    frame[5 + len] = lo;
+    frame
 }
 
 #[tokio::test]
