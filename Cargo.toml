@@ -170,6 +170,11 @@ path = "tests/backend_renogy.rs"
 required-features = ["renogy"]
 
 [[test]]
+name = "backend_jackery"
+path = "tests/backend_jackery.rs"
+required-features = ["jackery"]
+
+[[test]]
 name = "backend_pace"
 path = "tests/backend_pace.rs"
 required-features = ["pace"]

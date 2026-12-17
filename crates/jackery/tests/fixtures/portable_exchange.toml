@@ -1,0 +1,74 @@
+source = "synthetic from the layout"
+layout = "porcupin26/private_jack (MIT): command DFEC00 action msg_type body_len JSON body, RC4 wrapping with xor security byte and CRC-16/MODBUS. Encrypted frames here were produced by an independent RC4 and CRC in the fixture generator, not captured from a device"
+key = "612d32322d627974652d6a61636b6572792d6b65797979"
+model = 9
+serial = "J1234567890ABCD"
+
+[query]
+plain = "dfec00fc0300"
+
+[[status]]
+name = "ac_on"
+security = 0x33
+plain = "dfec00fc03397b227262223a38332c226970223a302c226f70223a3335302c226274223a3231352c226f6163223a312c226f6463223a302c226563223a307d"
+encrypted = "2ecea086142d787e360cb7ff20fc3e66c616712d602eed56051acbd5f7721d569b875fb952cf3e38b558c8268b11f9828a3d04d889044a5606ea2257d1ce0d2624d1"
+[status.expect]
+rb = 83
+ip = 0
+op = 350
+bt = 215
+oac = 1
+odc = 0
+
+[[status]]
+name = "dc_on"
+security = 0x33
+plain = "dfec00fc033a7b227262223a38332c226970223a3132302c226f70223a34302c226274223a3231352c226f6163223a302c226f6463223a312c226563223a307d"
+encrypted = "2ecea086142e787e360cb7ff20fc3e66c616712d6130ff15575781c4f8760158db9109a15acc3a21bb15c624ca09f29e84700fdfc81c404b08ad2416c9c4405b81e862"
+[status.expect]
+rb = 83
+ip = 120
+op = 40
+bt = 215
+oac = 0
+odc = 1
+
+[[control]]
+id = "ac"
+on = false
+plain = "dfec000404097b226f6163223a307d"
+
+[[control]]
+id = "ac"
+on = true
+plain = "dfec000404097b226f6163223a317d"
+
+[[control]]
+id = "dc"
+on = false
+plain = "dfec000104097b226f6463223a307d"
+
+[[control]]
+id = "dc"
+on = true
+plain = "dfec000104097b226f6463223a317d"
+
+[[control]]
+id = "usb"
+on = false
+plain = "dfec0002040a7b226f646375223a307d"
+
+[[control]]
+id = "usb"
+on = true
+plain = "dfec0002040a7b226f646375223a317d"
+
+[[control]]
+id = "car"
+on = false
+plain = "dfec0003040a7b226f646363223a307d"
+
+[[control]]
+id = "car"
+on = true
+plain = "dfec0003040a7b226f646363223a317d"

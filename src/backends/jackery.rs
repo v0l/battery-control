@@ -41,6 +41,20 @@ impl JackeryStation {
     }
 }
 
+impl JackeryStation {
+    pub async fn from_transport(
+        transport: Box<dyn jackery::transport::Transport>,
+        key: Vec<u8>,
+        model: u16,
+        serial: String,
+    ) -> Result<Self> {
+        let dev = Jackery::with_transport(transport, key, model, serial)
+            .await
+            .map_err(|e| Error::Transport(e.to_string()))?;
+        Ok(Self::wrap(dev))
+    }
+}
+
 fn port(id: &str, label: &str, on: bool) -> PortInfo {
     PortInfo {
         id: id.to_string(),

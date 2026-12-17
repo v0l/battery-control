@@ -34,6 +34,11 @@ default = ["bluetooth"]
 bluetooth = ["dep:btleplug", "dep:uuid", "dep:tokio", "dep:futures-util", "ble_util/gatt"]
 cli = ["bluetooth", "dep:clap", "dep:env_logger", "tokio/rt-multi-thread", "tokio/macros"]
 
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+toml = "1"
+hex = "0.4"
+
 [[bin]]
 name = "jackerytool"
 path = "src/bin/jackerytool/main.rs"
