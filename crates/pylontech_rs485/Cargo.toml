@@ -23,6 +23,11 @@ default = ["serial"]
 serial = ["dep:tokio-serial", "dep:tokio"]
 cli = ["serial", "dep:clap", "dep:env_logger", "tokio/rt-multi-thread", "tokio/macros"]
 
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
 [[bin]]
 name = "pylontool"
 path = "src/bin/pylontool/main.rs"

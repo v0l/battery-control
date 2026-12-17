@@ -1,0 +1,21 @@
+source = "synthetic from the layout"
+layout = "Pylontech RS485 protocol V3.3 (RS485-protocol-pylon-low-voltage-V3.3-20180821.pdf, shipped in Frankkkkk/python-pylontech, MIT): ASCII hex frame ~ VER ADR CID1 CID2 LENGTH INFO CHKSUM CR, analog values CID2 0x42"
+note = "The request is built from the documented layout. The response is the frame in the crate unit tests; its origin was not recorded when it was added, so it is not claimed as a capture. Its length nibble and checksum are valid"
+
+[read]
+address = 2
+request = "~20024642E002FFFD09\r"
+response = "~20024600914211030F0CE70CE80CE60CE70CE80CE80CE80CE60CE50CE60CE80CE70CEA0CE50CE6050B910B870B870B870B87FFE6C18982DC02C350001F0F0CE20CE60CE60CE10CE50CE70CE60CE30CE20CE50CE30CE90CE70CE90CE9050B910B870B870B870B87FFE7C17082DC02C350001F0F0CE20CE50CE50CE20CE30CE30CE40CE50CE60CE60CE30CE40CE40CE60CE6050B910B7D0B7D0B7D0B7DFFE5C16082DC02C350001FB476\r"
+
+[read.expect]
+modules = 3
+cells_per_module = 15
+first_cells = [3.303, 3.298, 3.298]
+module_currents = [-2.6, -2.5, -2.7]
+module_voltages = [49.545, 49.520, 49.504]
+module_temps = [[23.0, 22.0, 22.0, 22.0, 22.0], [23.0, 22.0, 22.0, 22.0, 22.0], [23.0, 21.0, 21.0, 21.0, 21.0]]
+cycles = 31
+remaining_ah = 100.5
+total_ah = 150.0
+soc = 67.0
+current = -7.8

@@ -36,6 +36,18 @@ impl PylontechConsole {
     }
 }
 
+impl PylontechConsole {
+    pub async fn from_transport(
+        transport: Box<dyn pylontech_rs485::transport::Transport>,
+        address: u8,
+    ) -> Result<Self> {
+        let bms = PylontechRs485::with_transport(transport, address)
+            .await
+            .map_err(|e| Error::Transport(e.to_string()))?;
+        Ok(Self::wrap(bms))
+    }
+}
+
 fn to_status(d: &PylontechData) -> BatteryStatus {
     let mut s = BatteryStatus::default();
     let power = d.power();

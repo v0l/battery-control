@@ -160,6 +160,11 @@ path = "tests/cli_demo.rs"
 required-features = ["cli"]
 
 [[test]]
+name = "backend_pylontech_rs485"
+path = "tests/backend_pylontech_rs485.rs"
+required-features = ["pylontech-rs485"]
+
+[[test]]
 name = "backend_pace"
 path = "tests/backend_pace.rs"
 required-features = ["pace"]
