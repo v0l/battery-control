@@ -4208,9 +4208,12 @@ dependencies = [
  "clap",
  "env_logger",
  "futures-util",
+ "hex",
  "log",
+ "serde",
  "thiserror 2.0.20",
  "tokio",
+ "toml",
  "uuid",
 ]
 

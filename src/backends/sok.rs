@@ -66,6 +66,17 @@ impl SokBattery {
     }
 }
 
+impl SokBattery {
+    pub async fn from_transport(
+        transport: Box<dyn sok_bms::transport::Transport>,
+    ) -> Result<Self> {
+        let bms = SokBms::with_transport(transport)
+            .await
+            .map_err(|e| Error::Transport(e.to_string()))?;
+        Ok(Self::wrap(bms))
+    }
+}
+
 fn to_status(d: &SokData) -> BatteryStatus {
     let mut s = BatteryStatus::default();
     s.set(Reading::Soc, Some(d.soc as f64))

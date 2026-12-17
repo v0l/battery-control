@@ -180,6 +180,11 @@ path = "tests/backend_jbd.rs"
 required-features = ["jbd-ble"]
 
 [[test]]
+name = "backend_sok"
+path = "tests/backend_sok.rs"
+required-features = ["sok"]
+
+[[test]]
 name = "backend_pace"
 path = "tests/backend_pace.rs"
 required-features = ["pace"]
