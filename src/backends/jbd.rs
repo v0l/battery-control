@@ -71,6 +71,17 @@ impl JbdBattery {
     }
 }
 
+impl JbdBattery {
+    pub async fn from_transport(
+        transport: Box<dyn jbd_bms::transport::Transport>,
+    ) -> Result<Self> {
+        let bms = JbdBms::with_transport(transport)
+            .await
+            .map_err(|e| Error::Transport(e.to_string()))?;
+        Ok(Self::wrap(bms))
+    }
+}
+
 fn to_status(d: &JbdData) -> BatteryStatus {
     let b = &d.basic;
     let mut s = BatteryStatus::default();

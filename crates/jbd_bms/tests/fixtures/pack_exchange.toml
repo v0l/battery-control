@@ -1,0 +1,55 @@
+source = "documented example"
+layout = "JBD / Xiaoxiang BMS protocol document (vendor PDF, widely mirrored): DD start, 77 end, A5 read, 5A write, register 03 basic info, 04 cell voltages, E1 MOSFET control, two's complement checksum"
+note = "The basic info response is the example frame printed in that document (checksum FBFF verifies). The cell voltage frame and the MOSFET write frames are built from the documented layout with chosen values, so they are synthetic from the layout, not captures"
+
+[basic]
+request = "dda50300fffd77"
+response = "dd03001b1700000002d003e8000020780000000000001048030f020b760b82fbff77"
+origin = "documented example"
+
+[basic.expect]
+voltage = 58.88
+current = 0.0
+remaining_ah = 7.2
+full_ah = 10.0
+cycles = 0
+soc = 72
+charging = true
+discharging = true
+balancing = 0
+protection = 0
+sw_version = 16
+cell_count = 15
+temps = [20.3, 21.5]
+
+[cells]
+request = "dda50400fffc77"
+response = "dd04001e0f5a0f630f630f630f640f640f650f650f660f660f670f670f680f680f69f91977"
+origin = "synthetic from the layout"
+
+[cells.expect]
+volts = [3.930, 3.939, 3.939, 3.939, 3.940, 3.940, 3.941, 3.941, 3.942, 3.942, 3.943, 3.943, 3.944, 3.944, 3.945]
+
+[[control]]
+name = "charge_off"
+charge = false
+discharge = true
+frame = "dd5ae1020001ff1c77"
+
+[[control]]
+name = "discharge_off"
+charge = true
+discharge = false
+frame = "dd5ae1020002ff1b77"
+
+[[control]]
+name = "both_off"
+charge = false
+discharge = false
+frame = "dd5ae1020003ff1a77"
+
+[[control]]
+name = "both_on"
+charge = true
+discharge = true
+frame = "dd5ae1020000ff1d77"

@@ -34,6 +34,12 @@ bluetooth = ["dep:btleplug", "dep:uuid", "dep:tokio", "dep:futures-util", "ble_u
 serial = ["dep:tokio-serial", "dep:tokio", "dep:futures-util"]
 cli = ["bluetooth", "serial", "dep:clap", "dep:serde", "dep:serde_json", "dep:env_logger", "tokio/rt-multi-thread", "tokio/macros"]
 
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+serde = { version = "1.0", features = ["derive"] }
+toml = "1"
+hex = "0.4"
+
 [[bin]]
 name = "jbdtool"
 path = "src/bin/jbdtool/main.rs"

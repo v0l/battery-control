@@ -2301,12 +2301,14 @@ dependencies = [
  "clap",
  "env_logger",
  "futures-util",
+ "hex",
  "log",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
  "tokio",
  "tokio-serial",
+ "toml",
  "uuid",
 ]
 
