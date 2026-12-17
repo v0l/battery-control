@@ -1,0 +1,23 @@
+pkgname=battery-control-bin
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc='Monitor and control batteries, BMSes and power stations'
+arch=('x86_64' 'aarch64')
+url='https://github.com/v0l/battery-control'
+license=('GPL-3.0-or-later')
+depends=('dbus' 'gcc-libs' 'glibc' 'systemd-libs')
+provides=('battery-control')
+conflicts=('battery-control')
+options=('!debug')
+_asset=battery-control
+source_x86_64=("$_asset-$pkgver-x86_64-unknown-linux-gnu.tar.gz::https://github.com/v0l/battery-control/releases/download/v$pkgver/$_asset-x86_64-unknown-linux-gnu.tar.gz")
+source_aarch64=("$_asset-$pkgver-aarch64-unknown-linux-gnu.tar.gz::https://github.com/v0l/battery-control/releases/download/v$pkgver/$_asset-aarch64-unknown-linux-gnu.tar.gz")
+sha256sums_x86_64=('@SHA256_X86_64@')
+sha256sums_aarch64=('@SHA256_AARCH64@')
+
+package() {
+    cd "$srcdir/$_asset-$CARCH-unknown-linux-gnu"
+    install -Dm755 battery-control "$pkgdir/usr/bin/battery-control"
+    install -Dm644 60-battery-control.rules "$pkgdir/usr/lib/udev/rules.d/60-battery-control.rules"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
