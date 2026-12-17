@@ -8,6 +8,8 @@ pub enum Error {
     Protocol(String),
     #[error("device not found")]
     NotFound,
+    #[error("not confirmed: wanted {wanted}, device reports {found}")]
+    NotConfirmed { wanted: String, found: String },
     #[error("timed out")]
     Timeout,
     #[error("unsupported: {0}")]

@@ -79,10 +79,19 @@ impl JbdBms {
     pub async fn set_mosfet(&mut self, charge: bool, discharge: bool) -> Result<()> {
         let frame = protocol::set_mosfet(charge, discharge);
         self.transport.write(&frame).await?;
-        self.data.basic.charging = charge;
-        self.data.basic.discharging = discharge;
+        let reply = self.request(&protocol::read_reg(REG_BASIC), REG_BASIC).await?;
+        self.data.basic = protocol::parse_basic(&reply.data)
+            .map_err(|e| Error::Protocol(e.to_string()))?;
+        let basic = &self.data.basic;
+        if basic.charging != charge || basic.discharging != discharge {
+            return Err(Error::NotConfirmed {
+                wanted: format!("charging={charge} discharging={discharge}"),
+                found: format!("charging={} discharging={}", basic.charging, basic.discharging),
+            });
+        }
         Ok(())
     }
+
 
     /// Control by name — `set("charge", false)` / `set("discharge", true)`.
     /// Combines with the last-known state of the other FET.

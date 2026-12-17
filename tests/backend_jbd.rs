@@ -6,6 +6,8 @@ use serde::Deserialize;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+mod common;
+
 #[derive(Deserialize)]
 struct Fixture {
     basic: Exchange,
@@ -68,10 +70,25 @@ impl Transport for Fake {
 }
 
 async fn pack(f: &Fixture) -> (JbdBattery, Arc<Mutex<Vec<Vec<u8>>>>) {
+    pack_with(f, Vec::new()).await
+}
+
+async fn pack_with(f: &Fixture, after: Vec<Vec<u8>>) -> (JbdBattery, Arc<Mutex<Vec<Vec<u8>>>>) {
     let writes = Arc::new(Mutex::new(Vec::new()));
-    let replies = vec![bytes(&f.basic.response), bytes(&f.cells.response)];
+    let mut replies = vec![bytes(&f.basic.response), bytes(&f.cells.response)];
+    replies.extend(after);
     let t = Fake { replies: replies.into(), pending: VecDeque::new(), writes: writes.clone() };
     (JbdBattery::from_transport(Box::new(t)).await.unwrap(), writes)
+}
+
+fn basic_with_fets(f: &Fixture, charge: bool, discharge: bool) -> Vec<u8> {
+    let mut frame = bytes(&f.basic.response);
+    let len = frame[3] as usize;
+    frame[4 + 20] = charge as u8 | (discharge as u8) << 1;
+    let [hi, lo] = jbd_bms::protocol::checksum(&frame[2..4 + len]);
+    frame[4 + len] = hi;
+    frame[5 + len] = lo;
+    frame
 }
 
 fn frame(f: &Fixture, name: &str) -> Vec<u8> {
@@ -98,15 +115,60 @@ async fn battery_status_matches_the_fixture_exchange() {
 #[tokio::test]
 async fn mosfet_toggles_write_exactly_the_documented_frames() {
     let f = fixture();
-    let (mut b, writes) = pack(&f).await;
+    let after = vec![
+        basic_with_fets(&f, false, true),
+        basic_with_fets(&f, false, false),
+        basic_with_fets(&f, true, false),
+        basic_with_fets(&f, true, true),
+    ];
+    let (mut b, writes) = pack_with(&f, after).await;
     b.status().await.unwrap();
     b.execute(Command::Toggle { id: "charging".into(), on: false }).await.unwrap();
-    assert_eq!(writes.lock().unwrap().last().unwrap(), &frame(&f, "charge_off"));
+    assert_eq!(writes.lock().unwrap().iter().rev().nth(1).unwrap(), &frame(&f, "charge_off"));
     b.execute(Command::Toggle { id: "discharging".into(), on: false }).await.unwrap();
-    assert_eq!(writes.lock().unwrap().last().unwrap(), &frame(&f, "both_off"));
+    assert_eq!(writes.lock().unwrap().iter().rev().nth(1).unwrap(), &frame(&f, "both_off"));
     b.execute(Command::Toggle { id: "charging".into(), on: true }).await.unwrap();
     b.execute(Command::Toggle { id: "discharging".into(), on: true }).await.unwrap();
-    assert_eq!(writes.lock().unwrap().last().unwrap(), &frame(&f, "both_on"));
+    assert_eq!(writes.lock().unwrap().iter().rev().nth(1).unwrap(), &frame(&f, "both_on"));
+}
+
+#[tokio::test]
+async fn mosfet_switch_confirmed_by_the_reply_takes_its_state_from_the_reply() {
+    common::capture_log();
+    let f = fixture();
+    let (mut b, _) = pack_with(&f, vec![basic_with_fets(&f, false, true)]).await;
+    b.status().await.unwrap();
+    b.execute(Command::Toggle { id: "charging".into(), on: false }).await.unwrap();
+    let lines = common::control_lines("toggle charging off");
+    assert!(lines.iter().any(|l| l.contains("reply=acknowledged")), "{lines:?}");
+}
+
+#[tokio::test]
+async fn mosfet_switch_the_device_ignores_is_not_confirmed_and_state_is_unchanged() {
+    common::capture_log();
+    let f = fixture();
+    let (mut b, writes) = pack_with(&f, vec![bytes(&f.basic.response), bytes(&f.basic.response)]).await;
+    b.status().await.unwrap();
+    let err = b.execute(Command::Toggle { id: "discharging".into(), on: false }).await.unwrap_err();
+    assert!(matches!(err, Error::NotConfirmed { .. }), "{err:?}");
+    let lines = common::control_lines("toggle discharging off");
+    assert!(lines.iter().any(|l| l.contains("not confirmed")), "{lines:?}");
+    let before = writes.lock().unwrap().len();
+    let err = b.execute(Command::Toggle { id: "charging".into(), on: false }).await.unwrap_err();
+    assert!(matches!(err, Error::NotConfirmed { .. }), "{err:?}");
+    let sent = writes.lock().unwrap()[before].clone();
+    assert_eq!(sent, frame(&f, "charge_off"));
+}
+
+#[tokio::test]
+async fn mosfet_switch_with_a_corrupted_reply_is_an_error_never_ok() {
+    let f = fixture();
+    let mut bad = basic_with_fets(&f, false, true);
+    bad[8] ^= 0x01;
+    let (mut b, _) = pack_with(&f, vec![bad]).await;
+    b.status().await.unwrap();
+    let res = b.execute(Command::Toggle { id: "charging".into(), on: false }).await;
+    assert!(res.is_err(), "{res:?}");
 }
 
 #[tokio::test]

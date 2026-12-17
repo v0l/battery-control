@@ -82,6 +82,13 @@ impl JbdBattery {
     }
 }
 
+fn from_jbd(e: jbd_bms::Error) -> Error {
+    match e {
+        jbd_bms::Error::NotConfirmed { wanted, found } => Error::NotConfirmed { wanted, found },
+        other => Error::Transport(other.to_string()),
+    }
+}
+
 fn to_status(d: &JbdData) -> BatteryStatus {
     let b = &d.basic;
     let mut s = BatteryStatus::default();
@@ -155,7 +162,7 @@ impl Battery for JbdBattery {
                 self.bms
                     .set(&id, on)
                     .await
-                    .map_err(|e| Error::Transport(e.to_string()))
+                    .map_err(from_jbd)
             }
             Command::Set { .. } => Err(Error::Unsupported),
         }
