@@ -19,6 +19,33 @@ fn workflow_files() -> Vec<(String, String)> {
 }
 
 #[test]
+fn every_published_deb_name_carries_the_version() {
+    let mut offenders = Vec::new();
+    let mut scanned = 0;
+    for (name, text) in workflow_files() {
+        for (number, line) in text.lines().enumerate() {
+            for part in line
+                .split_whitespace()
+                .filter(|p| p.ends_with(".deb") || p.ends_with(".deb)"))
+            {
+                if part.contains('*') || !part.contains("battery-control") {
+                    continue;
+                }
+                scanned += 1;
+                if !(part.contains("ref_name")
+                    || part.contains("inputs.tag")
+                    || part.contains("$TAG"))
+                {
+                    offenders.push(format!("{name}:{}: {part}", number + 1));
+                }
+            }
+        }
+    }
+    assert!(scanned > 0, "no deb name found in any workflow");
+    assert!(offenders.is_empty(), "{offenders:#?}");
+}
+
+#[test]
 fn no_checkout_ref_is_fed_from_the_tag_input() {
     let mut offenders = Vec::new();
     for (name, text) in workflow_files() {
