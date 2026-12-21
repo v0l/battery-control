@@ -6,6 +6,21 @@ All notable changes to battery control are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+This release is 0.3.0 and not 0.2.2 because the library changed in ways callers can see: `Error` has a new variant, `NotConfirmed`, and a control write now returns an error where it used to return Ok when the device did not confirm it. `DalyBattery` is also no longer `Sync`. `cargo semver-checks` against v0.2.1 reports that a new major version is required (2 major and 0 minor checks failed).
+
+### Added
+- Every control write (Anker, Daly, JK, Jackery, Bluetti, JBD MOSFET) is confirmed by reading the device back. A write the device did not confirm is shown as an error (`NotConfirmed`).
+- A rotating log file that records every control write and the device's confirmation, with `log` and `config` commands.
+- GUI settings are kept in a config store, seeded once from the settings file.
+- A headless walk of the app on the simulator.
+- Every backend is tested against recorded or documented traffic.
+- An AUR package, `battery-control-bin`, with the udev rules.
+
+### Fixed
+- The AUR package now lists the window libraries it loads at run time in its depends. Without them the window panicked at start on a clean Arch install.
+
 ## [0.2.1] - 2026-12-07
 
 ### Added
