@@ -24,20 +24,17 @@ fn every_published_deb_name_carries_the_version() {
     let mut scanned = 0;
     for (name, text) in workflow_files() {
         for (number, line) in text.lines().enumerate() {
-            for part in line
-                .split_whitespace()
-                .filter(|p| p.ends_with(".deb") || p.ends_with(".deb)"))
+            let Some(end) = line.rfind(".deb") else {
+                continue;
+            };
+            let Some(start) = line[..end].rfind("dist/battery-control-") else {
+                continue;
+            };
+            let part = &line[start..end];
+            scanned += 1;
+            if !(part.contains("ref_name") || part.contains("inputs.tag") || part.contains("$TAG"))
             {
-                if part.contains('*') || !part.contains("battery-control") {
-                    continue;
-                }
-                scanned += 1;
-                if !(part.contains("ref_name")
-                    || part.contains("inputs.tag")
-                    || part.contains("$TAG"))
-                {
-                    offenders.push(format!("{name}:{}: {part}", number + 1));
-                }
+                offenders.push(format!("{name}:{}: {part}", number + 1));
             }
         }
     }
